@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.abspath("."))
 project = "simind-python-connector"
 copyright = f"{datetime.now().year}, Sam Porter, Efstathios Varzakis"
 author = "Sam Porter, Efstathios Varzakis"
-release = "2.0.2"
+release = "2.0.3"
 for dist_name in ("simind-python-connector",):
     try:
         release = importlib_metadata.version(dist_name)

@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-04
+
+A bug-fix, PyTomography 4 compatibility and documentation release on 2.0.2.
+
+### Compatibility
+- Added PyTomography 4.0 support (`read_simind`) alongside PyTomography 3.x in
+  `PyTomographySimindAdaptor` and `plot_07c_pytomography_adaptor_osem.py`.
+- Made `cil` imports lazy in `simind_python_connector.recon.cil` so the module
+  imports cleanly without CIL installed.
+
+### Documentation
+- Tightened, restructured and aligned the documentation and example navigation
+  with the codebase.
+
+### Fixed
+- **Configuration & switches:** preserved basic data past index 120 in
+  `save_file()`, rounded `_format_smc_basic_value()` properly to 5 significant
+  figures (and fixed `"0"`/`"0.0"`), collapsed multiline comments, replaced
+  truthiness flag coercion with explicit boolean/string parsing, enforced
+  index/scoring-routine validation, implemented `SimulationConfig.__copy__()`,
+  hardened runtime switch validation/serialization, and accepted `Path` in
+  `set_data_file()` and `create_window_file()`.
+- **Connectors & adaptors:** restored phantom config state (including Flag 11,
+  Flag 15, Index 25, Index 45 and `NEMA_IQ` grid indices) across phantom
+  switches, prevented runtime `FW` overrides and prefix collisions from
+  deleting unrelated `.win`/output files, wrapped STIR outputs in
+  `ProjDataInMemory`, fixed `PyTomographySimindAdaptor` `DUMMY` header lookup
+  and energy-window requirements, and tightened geometry/voxel validation.
+- **Converters, builders & Interfile:** prevented NumPy 2.x integer overflow in
+  `attenuation.py`, preserved `NaN` in `hu_to_density_schneider_piecewise()`,
+  replaced positional `split()` header rules in `simind_to_stir.py` with `:=`
+  parsing, stopped `STIRSPECTAcquisitionDataBuilder.build()` from mutating
+  `pixel_array`, fixed DICOM radial-position/private-tag handling and
+  `build_multi_energy()` `Path` handling, and guarded `ZeroDivisionError` in
+  `read_projection_geometry()`.
+- **Reconstruction, normalisation, phantoms & examples:** unwrapped native
+  `mask` objects in `recon/projector.py`, avoided `inf * 0.0 -> NaN` in
+  `AdditiveUpdater` and `ScatterCorrection`, clamped `eta` in
+  `set_subset_additive()`, validated bounds in `osem.py`, `diagnostics.py`,
+  `normalisation.py`, `phantoms.py` and `projection_metrics.py`, and slugified
+  `output_prefix` in `plot_12_scatter_normalisation.py`.
+
 ## [2.0.2] - 2026-11-10
 
 A v8 compatibility, documentation and correctness release on the 2.0.1 code
