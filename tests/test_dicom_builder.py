@@ -213,3 +213,73 @@ def test_dicom_non_integral_energy_window_vector_raises(tmp_path, monkeypatch):
     builder = _new_builder()
     with pytest.raises(ValueError, match="EnergyWindowVector"):
         builder.update_header_from_dicom(str(dicom_path))
+
+
+def test_detector_info_without_tomo_view_offset_falls_back_to_radial_position(
+    tmp_path: Path, monkeypatch
+):
+    from simind_python_connector.builders import acquisition_builder as builder_mod
+
+    dicom_path = _make_dicom(tmp_path / "det_no_tvo.dcm", frames=2)
+    real_dcmread = pydicom.dcmread
+
+    def dcmread_det(path, *args, **kwargs):
+        ds = real_dcmread(path, *args, **kwargs)
+        ds.RotationInformationSequence[0].RadialPosition = 150.0
+        ds.add_new((0x0055, 0x1022), "SQ", [Dataset()])
+        return ds
+
+    monkeypatch.setattr(builder_mod.pydicom, "dcmread", dcmread_det)
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert builder.header["Radius"] == "150.0"
+    assert builder.header["orbit"] == "circular"
+
+
+def test_un_bytes_tomo_view_offset_not_iterated_as_mm(tmp_path: Path, monkeypatch):
+    from simind_python_connector.builders import acquisition_builder as builder_mod
+
+    dicom_path = _make_dicom(tmp_path / "un_tvo.dcm", frames=2)
+    real_dcmread = pydicom.dcmread
+
+    def dcmread_un(path, *args, **kwargs):
+        ds = real_dcmread(path, *args, **kwargs)
+        ds.RotationInformationSequence[0].RadialPosition = 175.0
+        det = Dataset()
+        det.add_new((0x0013, 0x101E), "UN", b"\x01\x02\x03\x04\x05\x06")
+        ds.add_new((0x0055, 0x1022), "SQ", [det])
+        return ds
+
+    monkeypatch.setattr(builder_mod.pydicom, "dcmread", dcmread_un)
+    builder = _new_builder()
+    with pytest.warns(UserWarning, match="non-numeric Tomo View Offset"):
+        builder.update_header_from_dicom(str(dicom_path))
+
+    assert "Radii" not in builder.header
+    assert builder.header["Radius"] == "175.0"
+
+
+def test_none_actual_frame_duration_does_not_abort_rotation_parsing(
+    tmp_path: Path, monkeypatch
+):
+    from pydicom.dataelem import DataElement
+
+    from simind_python_connector.builders import acquisition_builder as builder_mod
+
+    dicom_path = _make_dicom(tmp_path / "none_dur.dcm", frames=2, with_time=False)
+    real_dcmread = pydicom.dcmread
+
+    def dcmread_none_dur(path, *args, **kwargs):
+        ds = real_dcmread(path, *args, **kwargs)
+        rot = ds.RotationInformationSequence[0]
+        rot[(0x0018, 0x1242)] = DataElement((0x0018, 0x1242), "IS", None)
+        rot.RadialPosition = 160.0
+        return ds
+
+    monkeypatch.setattr(builder_mod.pydicom, "dcmread", dcmread_none_dur)
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert "!image duration (sec)[1]" not in builder.header
+    assert builder.header["Radius"] == "160.0"

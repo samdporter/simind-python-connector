@@ -191,3 +191,22 @@ def test_measured_normaliser_names_a_missing_component():
     normalise = measured_normaliser(FakeData(np.ones((1, 2, 2))))
     with pytest.raises(KeyError, match="all_interactions"):
         normalise({"tot_w1": FakeData(np.ones((1, 2, 2)))}, None)
+
+
+def test_normalisers_unwrap_mask_with_as_array():
+    mask = FakeData([[[1.0, 0.0]]])
+
+    class _FastModel:
+        def direct(self, image):
+            return FakeData([[[6.0, 100.0]]])
+
+    ref_norm = reference_normaliser(_FastModel(), mask=mask)
+    assert ref_norm(
+        {"geom_coll_primary": FakeData([[[2.0, 50.0]]])},
+        FakeData([[[1.0, 1.0]]]),
+    ) == pytest.approx(3.0)
+
+    meas_norm = measured_normaliser(FakeData([[[8.0, 100.0]]]), mask=mask)
+    assert meas_norm({"all_interactions": FakeData([[[2.0, 50.0]]])}, None) == (
+        pytest.approx(4.0)
+    )

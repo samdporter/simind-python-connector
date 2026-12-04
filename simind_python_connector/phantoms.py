@@ -10,11 +10,23 @@ Analytic shapes use SIMIND's coordinates in cm:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional, Union
 
 import numpy as np
+
+
+def _validate_positive_floats(
+    values: tuple[float, ...], name: str, expected_len: int
+) -> None:
+    if len(values) != expected_len:
+        raise ValueError(f"{name} must have {expected_len} values, got {len(values)}")
+    for value in values:
+        number = float(value)
+        if not (math.isfinite(number) and number > 0.0):
+            raise ValueError(f"{name} values must be positive and finite, got {values}")
 
 
 @dataclass(frozen=True)
@@ -23,12 +35,18 @@ class Ellipsoid:
 
     half_axes_cm: tuple[float, float, float]  # (x, y, z)
 
+    def __post_init__(self) -> None:
+        _validate_positive_floats(self.half_axes_cm, "half_axes_cm", 3)
+
 
 @dataclass(frozen=True)
 class Box:
     """Index 15 = 2 as a source, Index 14 = 2 as an attenuator."""
 
     half_sizes_cm: tuple[float, float, float]  # (x, y, z)
+
+    def __post_init__(self) -> None:
+        _validate_positive_floats(self.half_sizes_cm, "half_sizes_cm", 3)
 
 
 @dataclass(frozen=True)
@@ -38,6 +56,10 @@ class HorizontalCylinder:
     half_length_cm: float
     semi_axes_cm: tuple[float, float]  # (y, z); elliptical if different
 
+    def __post_init__(self) -> None:
+        _validate_positive_floats((self.half_length_cm,), "half_length_cm", 1)
+        _validate_positive_floats(self.semi_axes_cm, "semi_axes_cm", 2)
+
 
 @dataclass(frozen=True)
 class VerticalCylinder:
@@ -45,6 +67,10 @@ class VerticalCylinder:
 
     half_length_cm: float
     semi_axes_cm: tuple[float, float]  # (x, y)
+
+    def __post_init__(self) -> None:
+        _validate_positive_floats((self.half_length_cm,), "half_length_cm", 1)
+        _validate_positive_floats(self.semi_axes_cm, "semi_axes_cm", 2)
 
 
 @dataclass(frozen=True)
@@ -163,6 +189,19 @@ class VoxelPhantom:
     density_g_cm3: np.ndarray  # (z, y, x), water-equivalent density
     voxel_size_mm: tuple[float, float, float]  # (z, y, x)
     masks: dict[str, np.ndarray] = field(default_factory=dict)  # name -> uint8 mask
+
+    def __post_init__(self) -> None:
+        if self.activity_mbq.ndim != 3 or self.density_g_cm3.ndim != 3:
+            raise ValueError(
+                f"activity_mbq and density_g_cm3 must be 3D arrays, got "
+                f"{self.activity_mbq.ndim}D and {self.density_g_cm3.ndim}D"
+            )
+        if self.activity_mbq.shape != self.density_g_cm3.shape:
+            raise ValueError(
+                f"activity_mbq shape {self.activity_mbq.shape} does not match "
+                f"density_g_cm3 shape {self.density_g_cm3.shape}"
+            )
+        _validate_positive_floats(self.voxel_size_mm, "voxel_size_mm", 3)
 
 
 def _code_and_half_dims(shape) -> tuple[int, tuple[float, float, float]]:
@@ -306,6 +345,19 @@ def voxelise(
     MBq/voxel map. A point source is the single nearest voxel. The attenuator
     fraction is None without an attenuator.
     """
+    if len(shape_zyx) != 3 or any(
+        isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 1
+        for n in shape_zyx
+    ):
+        raise ValueError(f"shape_zyx must have 3 positive integers, got {shape_zyx}")
+    _validate_positive_floats(voxel_size_mm, "voxel_size_mm", 3)
+    if (
+        isinstance(supersample, bool)
+        or not isinstance(supersample, (int, np.integer))
+        or supersample < 1
+    ):
+        raise ValueError(f"supersample must be an integer >= 1, got {supersample}")
+
     nz, ny, nx = (int(n) for n in shape_zyx)
     dz, dy, dx = (float(v) / 10.0 for v in voxel_size_mm)
     sx, sy, sz = phantom.source_shift_cm

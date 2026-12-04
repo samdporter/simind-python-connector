@@ -348,3 +348,39 @@ def test_acquisition_written_payload_matches_input(tmp_path, fake_create_acquisi
     raw = np.fromfile(output_prefix.with_suffix(".s"), dtype=np.float32)
     assert np.array_equal(raw.reshape(one_hot.shape), one_hot)
     assert np.array_equal(acq.fill_data, one_hot)
+
+
+@pytest.mark.unit
+def test_build_without_pixel_array_allows_subsequent_geometry_update(
+    tmp_path, fake_create_acquisition
+):
+    builder = STIRSPECTAcquisitionDataBuilder()
+    builder.build(output_path=tmp_path / "first")
+    assert builder.pixel_array is None
+
+    builder.update_header({"!number of projections": "4"})
+    acq = builder.build(output_path=tmp_path / "second")
+    assert acq.fill_data.shape == (1, 128, 4, 128)
+
+
+@pytest.mark.unit
+def test_build_multi_energy_accepts_path_and_strips_hs_suffix(
+    tmp_path, fake_create_acquisition
+):
+    builder = STIRSPECTAcquisitionDataBuilder()
+    builder.header["!matrix size [1]"] = "2"
+    builder.header["!matrix size [2]"] = "2"
+    builder.header["!number of projections"] = "2"
+    builder.energy_windows = [
+        {"lower": "110.0", "upper": "130.0"},
+        {"lower": "130.0", "upper": "150.0"},
+    ]
+    builder.pixel_array = np.arange(8, dtype=np.float32).reshape(1, 2, 2, 2)
+
+    outputs = builder.build_multi_energy(output_path_base=tmp_path / "multi.hs")
+
+    assert len(outputs) == 2
+    assert (tmp_path / "multi_ew1.hs").exists()
+    assert (tmp_path / "multi_ew2.hs").exists()
+    assert outputs[0].write_calls == [str(tmp_path / "multi_ew1.hs")]
+    assert outputs[1].write_calls == [str(tmp_path / "multi_ew2.hs")]

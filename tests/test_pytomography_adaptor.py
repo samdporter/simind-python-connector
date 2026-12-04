@@ -208,6 +208,9 @@ def test_pytomography_axis_helpers_match_real_simind_reader(
 ) -> None:
     from pytomography.io.SPECT import simind as pytomo_simind
 
+    if not hasattr(pytomo_simind, "get_attenuation_map"):
+        pytest.skip("PyTomography >= 4 removed simind.get_attenuation_map")
+
     # Distinct dimensions and voxel values expose any axis or slice reversal.
     simind_zyx = np.arange(4 * 3 * 2, dtype=np.float32).reshape(4, 3, 2)
     simind_zyx.tofile(tmp_path / "asymmetric.ict")
@@ -309,8 +312,8 @@ def test_pytomography_penetrate_smoke_reconstructs_off_centre_source(
     adaptor.add_runtime_switch("RR", 7)
     adaptor.run()
 
-    object_meta, proj_meta = pytomo_simind.get_metadata(
-        str(adaptor.get_output_header_path("all_interactions"))
+    object_meta, proj_meta = _read_pytomo_metadata(
+        pytomo_simind, adaptor.get_output_header_path("all_interactions")
     )
     system_matrix = SPECTSystemMatrix([], [], object_meta, proj_meta)
     likelihood = likelihoods.PoissonLogLikelihood(
@@ -325,9 +328,24 @@ def test_pytomography_penetrate_smoke_reconstructs_off_centre_source(
     assert centre[1].item() == pytest.approx(3.5, abs=1.0)
 
 
+def _read_pytomo_metadata(reader, header: Path):
+    if hasattr(reader, "get_metadata"):
+        return reader.get_metadata(str(header))
+    _, object_meta, proj_meta = reader.read_simind(str(header), energy_window=0)
+    return object_meta, proj_meta
+
+
+def _read_pytomo_projections(reader, header: Path):
+    if hasattr(reader, "get_projections"):
+        return reader.get_projections(str(header)).cpu()
+    projections, _, _ = reader.read_simind(str(header), energy_window=0)
+    return projections.cpu()
+
+
 def _write_simind_header(path: Path, data_file: str, start_angle: float) -> None:
     path.write_text(
         "!INTERFILE :=\n"
+        "!originating system := simind\n"
         "program version := V8.0\n"
         f"!name of data file := {data_file}\n"
         "!total number of images := 2\n"
@@ -337,9 +355,12 @@ def _write_simind_header(path: Path, data_file: str, start_angle: float) -> None
         "!number of bytes per pixel := 4\n"
         "scaling factor (mm/pixel) [1] := 4.0\n"
         "scaling factor (mm/pixel) [2] := 4.0\n"
+        ";energy window lower level := 126.00\n"
+        ";energy window upper level := 154.00\n"
         "!extent of rotation := 360\n"
         "!number of projections := 2\n"
         "!direction of rotation := CCW\n"
+        "Radius := 250.0\n"
         f"start angle := {start_angle}\n"
         "!END OF INTERFILE :=\n"
     )
@@ -382,11 +403,11 @@ def test_pytomography_penetrate_header_keeps_simind_start_angle(
     outputs = connector.run()
 
     header = connector.get_output_header_path("all_interactions")
-    _, proj_meta = pytomo_simind.get_metadata(str(header))
+    _, proj_meta = _read_pytomo_metadata(pytomo_simind, header)
     assert proj_meta.angles[0] == 0
     expected = torch.from_numpy(projection[:, ::-1, :].transpose(0, 2, 1).copy())
     assert torch.equal(outputs["all_interactions"].cpu(), expected)
-    assert torch.equal(pytomo_simind.get_projections(str(header)).cpu(), expected)
+    assert torch.equal(_read_pytomo_projections(pytomo_simind, header), expected)
 
 
 @pytest.mark.unit
@@ -419,7 +440,7 @@ def test_pytomography_derived_primary_header_keeps_simind_start_angle(
     outputs = connector.run()
 
     header = connector.get_output_header_path("pri_w1")
-    _, proj_meta = pytomo_simind.get_metadata(str(header))
+    _, proj_meta = _read_pytomo_metadata(pytomo_simind, header)
     assert proj_meta.angles[0] == 0
     expected = torch.from_numpy(primary[:, ::-1, :].transpose(0, 2, 1).copy())
     assert torch.equal(outputs["pri_w1"].cpu(), expected)
@@ -486,17 +507,8 @@ def test_pytomography_fallback_branch_matches_real_reader(tmp_path: Path, monkey
     raw = connector._raw["tot_w1"].projection
     raw.tofile(tmp_path / "reference.a00")
     header = tmp_path / "reference.h00"
-    header.write_text(
-        "!INTERFILE :=\n"
-        "!name of data file := reference.a00\n"
-        "!number format := short float\n"
-        "!number of bytes per pixel := 4\n"
-        "!total number of images := 2\n"
-        "!matrix size [1] := 4\n"
-        "!matrix size [2] := 3\n"
-        "!END OF INTERFILE :=\n"
-    )
-    expected = real_reader.get_projections(str(header)).cpu()
+    _write_simind_header(header, "reference.a00", 0.0)
+    expected = _read_pytomo_projections(real_reader, header)
     monkeypatch.setattr(pyta, "pytomo_simind", None)
 
     outputs = connector.run()

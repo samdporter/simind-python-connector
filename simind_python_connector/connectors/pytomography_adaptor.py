@@ -8,6 +8,8 @@ and returns torch tensors for projection outputs.
 
 from __future__ import annotations
 
+import math
+import numbers
 import os
 import re
 from pathlib import Path
@@ -48,6 +50,13 @@ except ImportError:  # pragma: no cover - optional dependency
 PathLike = Union[str, os.PathLike[str]]
 
 
+def _read_pytomography_projections(reader: Any, header_path: Path) -> torch.Tensor:
+    if hasattr(reader, "get_projections"):
+        return reader.get_projections(str(header_path)).to(dtype=torch.float32)
+    projections, _, _ = reader.read_simind(str(header_path), energy_window=0)
+    return projections.to(dtype=torch.float32)
+
+
 class PyTomographySimindAdaptor(BaseConnector):
     """SIMIND adaptor that consumes and returns PyTomography-native tensors.
 
@@ -76,7 +85,7 @@ class PyTomographySimindAdaptor(BaseConnector):
             )
 
         # bool satisfies isinstance(..., int) and would silently become a code.
-        if isinstance(scoring_routine, bool):
+        if isinstance(scoring_routine, (bool, np.bool_)):
             raise ValueError(
                 f"scoring_routine must not be a boolean, got {scoring_routine!r}"
             )
@@ -90,13 +99,18 @@ class PyTomographySimindAdaptor(BaseConnector):
         )
         self.output_dir = Path(output_dir).expanduser().resolve()
         self.output_prefix = output_prefix
-        self.voxel_size_mm = float(voxel_size_mm)
-        if self.voxel_size_mm <= 0:
-            raise ValueError("voxel_size_mm must be > 0")
+        if isinstance(voxel_size_mm, (bool, np.bool_)):
+            raise ValueError("voxel_size_mm must be > 0 and finite")
+        try:
+            self.voxel_size_mm = float(voxel_size_mm)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("voxel_size_mm must be > 0 and finite") from exc
+        if not math.isfinite(self.voxel_size_mm) or self.voxel_size_mm <= 0:
+            raise ValueError("voxel_size_mm must be > 0 and finite")
 
         self._scoring_routine = (
-            ScoringRoutine(scoring_routine)
-            if isinstance(scoring_routine, int)
+            ScoringRoutine(int(scoring_routine))
+            if isinstance(scoring_routine, numbers.Integral)
             else scoring_routine
         )
         self._mu_map_type = mu_map_type
@@ -162,18 +176,27 @@ class PyTomographySimindAdaptor(BaseConnector):
         # over an earlier run's inputs.
         if self._energy_windows is not None:
             validate_energy_window_prefix(self.output_prefix)
-        write_paths = (
+        write_paths: tuple[Path, ...] = (
             self.output_dir / f"{self.output_prefix}_src.smi",
             self.output_dir / f"{self.output_prefix}_dns.dmi",
-            self.output_dir / f"{self.output_prefix}.win",
         )
-        self.python_connector._validate_runtime_operator(
+        if self._energy_windows is not None:
+            write_paths = (*write_paths, self.output_dir / f"{self.output_prefix}.win")
+        run_switches_holder = self.python_connector._validate_runtime_operator(
             runtime_operator, write_paths=write_paths
         )
-        self._validate_inputs()
+        routine = (
+            self._scoring_routine
+            if self._scoring_routine is not None
+            else self.python_connector._config_scoring_routine()
+        )
+        require_windows = (
+            routine is ScoringRoutine.SCATTWIN
+            and not run_switches_holder.switches.get("FW")
+        )
+        self._validate_inputs(require_energy_windows=require_windows)
         assert self._source is not None  # for type checkers
         assert self._mu_map is not None
-        assert self._energy_windows is not None
 
         source_zyx = self.to_simind_image_axes(self._source).numpy()
         mu_map_zyx = self.to_simind_image_axes(self._mu_map).numpy()
@@ -185,7 +208,8 @@ class PyTomographySimindAdaptor(BaseConnector):
             mu_map_type=self._mu_map_type,
             mu_map_energy_kev=self._mu_map_energy_kev,
         )
-        self.python_connector.set_energy_windows(*self._energy_windows)
+        if self._energy_windows is not None:
+            self.python_connector.set_energy_windows(*self._energy_windows)
 
         raw_outputs = self.python_connector.run(
             runtime_operator=runtime_operator, timeout=timeout
@@ -195,7 +219,12 @@ class PyTomographySimindAdaptor(BaseConnector):
         header_paths: dict[str, Path] = {}
 
         for key, value in raw_outputs.items():
-            header_path = self.output_dir / f"{self.output_prefix}_{key}.h00"
+            header_name = (
+                f"{self.output_prefix}.h00"
+                if key == self.output_prefix
+                else f"{self.output_prefix}_{key}.h00"
+            )
+            header_path = self.output_dir / header_name
             if not header_path.exists():
                 template = self._simind_header_template(key, value)
                 if template is not None:
@@ -203,9 +232,7 @@ class PyTomographySimindAdaptor(BaseConnector):
                     header.set("!name of data file", Path(value.data_path).name)
                     header.write(header_path)
             if pytomo_simind is not None and header_path.exists():
-                projection = pytomo_simind.get_projections(str(header_path)).to(
-                    dtype=torch.float32
-                )
+                projection = _read_pytomography_projections(pytomo_simind, header_path)
             else:
                 # Match get_projections: (view, axial, bin) -> (view, bin, axial)
                 # with the axial direction reversed.
@@ -289,12 +316,12 @@ class PyTomographySimindAdaptor(BaseConnector):
             return numbered if numbered.is_file() else data_path.with_suffix(".h00")
         return None
 
-    def _validate_inputs(self) -> None:
+    def _validate_inputs(self, *, require_energy_windows: bool = True) -> None:
         if self._source is None or self._mu_map is None:
             raise ValidationError("Both source and mu_map tensors must be set")
         if self._source.shape != self._mu_map.shape:
             raise ValidationError("source and mu_map must have identical tensor shapes")
-        if self._energy_windows is None:
+        if require_energy_windows and self._energy_windows is None:
             raise ValidationError("At least one energy window must be configured")
 
     @staticmethod

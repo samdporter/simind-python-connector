@@ -89,6 +89,18 @@ def test_updater_without_damping_takes_the_estimate():
     np.testing.assert_allclose(updater.current.as_array(), [[[5.0, 1e-5]]])
 
 
+def test_updater_with_unit_damping_overwrites_non_finite_raw_without_nan():
+    updater = AdditiveUpdater(
+        _SequenceCorrection([[[2.0, -1.0]]]),
+        UpdateSchedule(every=1),
+        FakeData([[[np.inf, -np.inf]]]),
+        damping=1.0,
+    )
+    updater.update_now(1, "image")
+    np.testing.assert_allclose(updater.raw.as_array(), [[[2.0, -1.0]]])
+    assert np.isfinite(updater.raw.as_array()).all()
+
+
 def test_updater_records_history():
     updater = AdditiveUpdater(
         _SequenceCorrection([[[1.0, -3.0, 2.0]]]),

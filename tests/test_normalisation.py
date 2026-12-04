@@ -96,3 +96,15 @@ def test_thresholds_that_exclude_every_bin_raise():
 
 def test_sum_with_zero_reference_returns_zero():
     assert scale_to_reference(np.ones(4), np.zeros(4)) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("min_component", [-1.0, np.nan, np.inf])
+def test_trimmed_rejects_negative_or_non_finite_min_component(min_component):
+    with pytest.raises(ValueError, match="min_component"):
+        scale_to_reference(
+            np.array([0.0, 0.0, 1.0, 1.0]),
+            np.array([0.0, 0.0, 2.0, 2.0]),
+            method="trimmed",
+            min_reference=-1.0,
+            min_component=min_component,
+        )

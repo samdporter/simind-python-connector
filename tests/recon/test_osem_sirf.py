@@ -4,9 +4,7 @@ import pytest
 from tests.recon.fakes import FixedCorrection
 
 
-pytestmark = pytest.mark.requires_sirf
-
-
+@pytest.mark.requires_sirf
 def test_run_osem_with_corrections_sets_each_additive_term(sirf_scene, monkeypatch):
     import sirf.STIR as sirf
 
@@ -86,6 +84,7 @@ def test_run_osem_with_corrections_sets_each_additive_term(sirf_scene, monkeypat
     np.testing.assert_array_equal(initial.as_array(), 1.0)
 
 
+@pytest.mark.requires_sirf
 def test_run_osem_with_corrections_disables_intermediate_images(
     sirf_scene, monkeypatch
 ):
@@ -125,6 +124,7 @@ def test_run_osem_with_corrections_disables_intermediate_images(
     assert all(reconstructor.output_disabled for reconstructor in created)
 
 
+@pytest.mark.requires_sirf
 def test_run_osem_with_corrections_rejects_non_multiple_subiterations(sirf_scene):
     from simind_python_connector.recon.osem import run_osem_with_corrections
     from simind_python_connector.recon.updates import AdditiveUpdater, UpdateSchedule
@@ -149,4 +149,32 @@ def test_run_osem_with_corrections_rejects_non_multiple_subiterations(sirf_scene
             num_subsets=5,
             subiterations_per_update=3,
             num_updates=1,
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "num_subsets, subiterations_per_update, num_updates",
+    [
+        (0, 2, 0),
+        (-2, 4, 0),
+        (2, 0, 0),
+        (2, -2, 0),
+        (2, 2, -1),
+    ],
+)
+def test_run_osem_with_corrections_validates_counts(
+    num_subsets, subiterations_per_update, num_updates
+):
+    from simind_python_connector.recon.osem import run_osem_with_corrections
+
+    with pytest.raises(ValueError):
+        run_osem_with_corrections(
+            None,
+            lambda: None,
+            None,
+            None,
+            num_subsets=num_subsets,
+            subiterations_per_update=subiterations_per_update,
+            num_updates=num_updates,
         )

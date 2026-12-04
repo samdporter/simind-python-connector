@@ -8,6 +8,7 @@
 ### Author: Sam Porter
 
 import math
+import numbers
 import os
 import re
 from pathlib import Path
@@ -365,11 +366,16 @@ class SimulationConfig:
                     f"{line.strip()!r}"
                 )
             try:
-                return int(tokens[0])
+                count = int(tokens[0])
             except ValueError as exc:
                 raise ValueError(
                     f"{section}: expected a numeric count header, got {line.strip()!r}"
                 ) from exc
+            if count < 0:
+                raise ValueError(
+                    f"{section}: section count must be non-negative, got {count}"
+                )
+            return count
 
         header_line = next_content_line("SMC header")
         if header_line.strip() != "SMCV2":
@@ -411,6 +417,11 @@ class SimulationConfig:
             raise ValueError(
                 f"simulation flags: declared {flag_count} flags but found "
                 f"{len(flag_string)}"
+            )
+        if not set(flag_string).issubset({"T", "F"}):
+            raise ValueError(
+                f"simulation flags: flags must contain only 'T' and 'F', got "
+                f"{flag_string!r}"
             )
         self.flags = flag_string
 
@@ -728,12 +739,12 @@ class SimulationConfig:
 
     @staticmethod
     def _normalise_index(value, label):
-        if isinstance(value, bool):
+        if isinstance(value, (bool, np.bool_)):
             raise ValueError(
                 f"{label}: index must be a positive integer, got {value!r}"
             )
-        if isinstance(value, int):
-            index = value
+        if isinstance(value, numbers.Integral):
+            index = int(value)
         elif isinstance(value, float):
             if not math.isfinite(value) or not value.is_integer():
                 raise ValueError(
@@ -778,11 +789,19 @@ class SimulationConfig:
     def _reject_boolean_scoring_value(index, value, label):
         # bool coerces to 0.0/1.0 via float(), which would silently turn a
         # boolean into a DUMMY/SCATTWIN routine code instead of failing.
-        if index == 84 and isinstance(value, bool):
+        if index == 84 and isinstance(value, (bool, np.bool_)):
             raise ValueError(
                 f"{label}: boolean {value!r} is not a valid scoring routine "
                 "value for Index 84"
             )
+
+    def __copy__(self):
+        clone = self.__class__.__new__(self.__class__)
+        clone.__dict__.update(self.__dict__)
+        clone.data = list(self.data) if self.data is not None else None
+        clone.text_variables = dict(self.text_variables)
+        clone.data_files = dict(self.data_files)
+        return clone
 
     def import_yaml(self, filepath):
         """
@@ -802,7 +821,7 @@ class SimulationConfig:
         if "metadata" in yaml_dict:
             metadata = self._require_mapping(yaml_dict["metadata"], "metadata")
             if "comment" in metadata:
-                self.comment = metadata["comment"]
+                self.comment = self._normalise_comment(metadata["comment"])
 
         # Update parameters
         if "parameters" in yaml_dict:
@@ -839,7 +858,7 @@ class SimulationConfig:
                 idx = self._normalise_index(flag_data["index"], entry_label)
                 self._register_index(seen_indices, idx, "simulation_flags")
                 if idx in self.flag_dict and idx <= len(flags):
-                    flags[idx - 1] = "T" if flag_data["enabled"] else "F"
+                    flags[idx - 1] = self._normalise_flag_value(flag_data["enabled"])
             self.flags = "".join(flags)
 
         # Update data files
@@ -885,7 +904,7 @@ class SimulationConfig:
             ).items():
                 if idx > len(flags):
                     flags.extend("F" * (idx - len(flags)))
-                flags[idx - 1] = "T" if enabled else "F"
+                flags[idx - 1] = self._normalise_flag_value(enabled)
             self.flags = "".join(flags)
 
     def _optional_value(self, name):
@@ -985,6 +1004,38 @@ class SimulationConfig:
         for key, val in self.data_files.items():
             print(f"{key}: {val}")
 
+    @staticmethod
+    def _resolve_slot(index, mapping):
+        if isinstance(index, numbers.Integral) and not isinstance(index, bool):
+            key = int(index)
+            if key in mapping:
+                return key
+        elif isinstance(index, str):
+            for key, name in mapping.items():
+                if name == index:
+                    return key
+        raise ValueError("index must be a valid integer or string")
+
+    @staticmethod
+    def _normalise_flag_value(value):
+        if isinstance(value, (bool, np.bool_)):
+            return "T" if bool(value) else "F"
+        if isinstance(value, str):
+            normalised = value.strip().lower()
+            if normalised in {"t", "true"}:
+                return "T"
+            if normalised in {"f", "false"}:
+                return "F"
+        raise ValueError(
+            f"flag value must be a boolean or 'T'/'F'/'true'/'false', got {value!r}"
+        )
+
+    @staticmethod
+    def _normalise_comment(comment):
+        if not isinstance(comment, str):
+            raise ValueError(f"comment must be a string, got {type(comment).__name__}")
+        return re.sub(r"[\r\n]+", " ", comment)
+
     def get_value(self, index):
         """
         Get the value of a parameter by its index or description.
@@ -995,14 +1046,8 @@ class SimulationConfig:
         Returns:
             float: Parameter value.
         """
-        if isinstance(index, int) and index in self.index_dict:
-            return self.data[index - 1]
-        elif isinstance(index, str) and index in self.index_dict.values():
-            for key, val in self.index_dict.items():
-                if val == index:
-                    return self.data[key - 1]
-        else:
-            raise ValueError("index must be a valid integer or string")
+        key = self._resolve_slot(index, self.index_dict)
+        return self.data[key - 1]
 
     def set_value(self, index, value):
         """
@@ -1012,14 +1057,9 @@ class SimulationConfig:
             index (int or str): Parameter index or description.
             value (float): New value for the parameter.
         """
-        if isinstance(index, int) and index in self.index_dict:
-            self.data[index - 1] = value
-        elif isinstance(index, str) and index in self.index_dict.values():
-            for key, val in self.index_dict.items():
-                if val == index:
-                    self.data[key - 1] = value
-        else:
-            raise ValueError("index must be an integer or string")
+        key = self._resolve_slot(index, self.index_dict)
+        self._reject_boolean_scoring_value(key, value, "set_value")
+        self.data[key - 1] = value
 
     def get_flag(self, index):
         """
@@ -1031,14 +1071,8 @@ class SimulationConfig:
         Returns:
             bool: True if the flag is set, False otherwise.
         """
-        if isinstance(index, int) and index in self.flag_dict:
-            return self.flags[index - 1] == "T"
-        elif isinstance(index, str) and index in self.flag_dict.values():
-            for key, val in self.flag_dict.items():
-                if val == index:
-                    return self.flags[key - 1] == "T"
-        else:
-            raise ValueError("index must be a valid integer or string")
+        key = self._resolve_slot(index, self.flag_dict)
+        return self.flags[key - 1] == "T"
 
     def set_flag(self, index, value):
         """
@@ -1046,20 +1080,13 @@ class SimulationConfig:
 
         Args:
             index (int or str): Flag index or description.
-            value (bool): True to set the flag, False to clear it.
+            value (bool or str): True/'T'/'true' to set, False/'F'/'false' to clear.
         """
-        if isinstance(index, int) and index in self.flag_dict:
-            flags = list(self.flags)
-            flags[index - 1] = "T" if value else "F"
-            self.flags = "".join(flags)
-        elif isinstance(index, str) and index in self.flag_dict.values():
-            for key, val in self.flag_dict.items():
-                if val == index:
-                    flags = list(self.flags)
-                    flags[key - 1] = "T" if value else "F"
-                    self.flags = "".join(flags)
-        else:
-            raise ValueError("index must be an integer or string")
+        key = self._resolve_slot(index, self.flag_dict)
+        flag_char = self._normalise_flag_value(value)
+        flags = list(self.flags)
+        flags[key - 1] = flag_char
+        self.flags = "".join(flags)
 
     def set_data_file(self, index, filepath):
         """
@@ -1067,17 +1094,12 @@ class SimulationConfig:
 
         Args:
             index (int or str): Data file index or description.
-            filepath (str): Path to the data file.
+            filepath (str or os.PathLike): Path to the data file.
         """
-        if isinstance(index, int) and index in self.data_file_dict:
-            self.data_files[index] = filepath
-        elif isinstance(index, str) and index in self.data_file_dict.values():
-            for key, description in self.data_file_dict.items():
-                if description == index:
-                    self.data_files[key] = filepath
-                    return
-        else:
-            raise ValueError("index must be a valid integer or string")
+        key = self._resolve_slot(index, self.data_file_dict)
+        if isinstance(filepath, os.PathLike):
+            filepath = os.fspath(filepath)
+        self.data_files[key] = filepath
 
     def get_data_file(self, index):
         """
@@ -1089,17 +1111,7 @@ class SimulationConfig:
         Returns:
             str: Path to the data file.
         """
-        if isinstance(index, int) and index in self.data_file_dict:
-            key = index
-        elif isinstance(index, str) and index in self.data_file_dict.values():
-            key = next(
-                candidate
-                for candidate, description in self.data_file_dict.items()
-                if description == index
-            )
-        else:
-            raise ValueError("index must be a valid integer or string")
-
+        key = self._resolve_slot(index, self.data_file_dict)
         if key not in self.data_files:
             raise KeyError(f"No data file stored for slot {key}")
         return self.data_files[key]
@@ -1108,7 +1120,7 @@ class SimulationConfig:
         return self.comment
 
     def set_comment(self, comment):
-        self.comment = comment
+        self.comment = self._normalise_comment(comment)
 
     @staticmethod
     def _format_smc_basic_value(value, index):
@@ -1130,26 +1142,15 @@ class SimulationConfig:
                 f"got {value!r}"
             )
 
-        if value == 0:
-            # Canonicalise -0.0 so signed zero keeps the 12-character width.
+        if numeric == 0.0:
+            # Canonicalise -0.0 and string zeros to keep the 12-character width.
             return f" {0.0:.5E}"
 
-        if numeric == 0.0:
-            # A finite nonzero value below the float range underflows to 0.0;
-            # writing canonical zero would silently corrupt it.
-            raise ValueError(
-                f"basic data: value at index {index} cannot be represented in "
-                "a 12-character SMC field"
-            )
-
-        # Format in scientific notation with 5 decimal places, then shift the
-        # decimal point one position right (incrementing the exponent).
-        formatted_val = f"{numeric:.5E}"
+        # Format abs(numeric) to 5 significant figures (1.2345E+00), then shift
+        # the decimal point left to 0.12345E+01 and increment the exponent.
+        mantissa, exponent_text = f"{abs(numeric):.4E}".split("E")
         sign = "-" if numeric < 0 else " "
-        mantissa, exponent_text = formatted_val.split("E")
-        digits = mantissa.replace("-", "")
-        # remove final 0 and the decimal point
-        digits = digits[:-1].replace(".", "")
+        digits = mantissa.replace(".", "")
         new_exponent = int(exponent_text) + 1
 
         formatted_val = f"{sign}0.{digits}E{new_exponent:+03d}"
@@ -1173,21 +1174,16 @@ class SimulationConfig:
         # bad value in any section cannot truncate an existing file.
         lines = ["SMCV2"]
 
-        if not isinstance(self.comment, str):
-            raise ValueError(
-                f"comment must be a string, got {type(self.comment).__name__}"
-            )
-        lines.append(self.comment + " " * (70 - len(self.comment)))
+        comment = self._normalise_comment(self.comment)
+        lines.append(comment + " " * (70 - len(comment)))
 
-        lines.append("   120  # Basic Change data")
-        for i in range(0, 120, 5):  # Force exactly 120 values
+        basic_count = max(120, len(self.data))
+        lines.append(f"{basic_count:6d}  # Basic Change data")
+        for i in range(0, basic_count, 5):
             line = ""
-            for j in range(5):
+            for j in range(min(5, basic_count - i)):
                 index = i + j + 1
-                if i + j < len(self.data):
-                    val = self.data[i + j]
-                else:
-                    val = 0.0  # Pad with zeros if needed
+                val = self.data[i + j] if i + j < len(self.data) else 0.0
                 line += self._format_smc_basic_value(val, index)
             lines.append(line)
 
@@ -1255,7 +1251,7 @@ def _reject_switch_of_unsupported_routine(switch: str) -> None:
         )
 
 
-def _validate_switch_value(switch: str, value) -> None:
+def _validate_switch_value(switch: str, value):
     _reject_switch_of_unsupported_routine(switch)
     if switch == "NN" and not (_is_integer(value) and value >= 1):
         raise ValueError(
@@ -1266,8 +1262,18 @@ def _validate_switch_value(switch: str, value) -> None:
         raise ValueError(f"{switch} must be an integer, got {value!r}")
     if switch in ("CA", "DI") and not (_is_integer(value) and value in (0, 1, 2)):
         raise ValueError(f"{switch} must be 0, 1 or 2, got {value!r}")
-    if value is True and switch not in _SWITCHES_WITHOUT_VALUE:
-        raise ValueError(f"{switch} requires a value, got {value!r}")
+    if isinstance(value, (bool, np.bool_)):
+        if not value:
+            raise ValueError(f"{switch} cannot be False; pass None to remove a switch")
+        if switch not in _SWITCHES_WITHOUT_VALUE:
+            raise ValueError(f"{switch} requires a value, got {value!r}")
+        return True
+    if isinstance(value, str):
+        if value == "":
+            raise ValueError(f"{switch} value must not be empty")
+        if "/" in value:
+            raise ValueError(f"{switch} value must not contain '/': {value!r}")
+    return value
 
 
 class RuntimeSwitches:
@@ -1383,8 +1389,7 @@ class RuntimeSwitches:
         if value is None:
             self.switches.pop(switch, None)
             return
-        _validate_switch_value(switch, value)
-        self.switches[switch] = value
+        self.switches[switch] = _validate_switch_value(switch, value)
 
     def print_switches(self):
         for switch, value in self.switches.items():
@@ -1392,7 +1397,7 @@ class RuntimeSwitches:
             print(f"{switch} ({description}): {value}")
 
     def print_available_switches(self):
-        for switch_dict in self.switch_dict.values():
-            print(f"Switches for {switch_dict}:")
+        for section_name, switch_dict in self.switch_dict.items():
+            print(f"Switches for {section_name}:")
             for switch, description in switch_dict.items():
                 print(f"{switch}: {description}")

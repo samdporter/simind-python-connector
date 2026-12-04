@@ -484,7 +484,7 @@ class ProjectionGeometry:
 
     @property
     def time_per_projection_s(self) -> Optional[float]:
-        if self.image_duration_s is None:
+        if self.image_duration_s is None or self.num_projections <= 0:
             return None
         return self.image_duration_s / self.num_projections
 
@@ -529,7 +529,9 @@ def read_projection_geometry(header: InterfileHeader) -> ProjectionGeometry:
     if has_radii and (prefer_radii or not has_radius):
         radii = tuple(float(v) for v in values["radii"].strip("{} ").split(","))
         mean = float(np.mean(radii))
-        if float(np.std(radii)) / mean > 1e-6:
+        std = float(np.std(radii))
+        is_non_circular = (std > 1e-6) if mean == 0 else (std / abs(mean) > 1e-6)
+        if is_non_circular:
             radii_mm = radii
         else:
             radius_mm = mean
@@ -611,6 +613,11 @@ def write_in_template_geometry(
     that one.
     """
     header_path = Path(header_path)
+    data_path = header_path.with_suffix(".s")
+    if header_path == data_path or header_path.resolve() == data_path.resolve():
+        raise ValueError(
+            f"header_path ({header_path}) must differ from data_path ({data_path})"
+        )
     values = template.as_dict()
     sizes = [int(raw) for key, raw in values.items() if _MATRIX_SIZE_KEY.fullmatch(key)]
     expected = int(np.prod(sizes))
@@ -622,7 +629,6 @@ def write_in_template_geometry(
             f"array holds {array.size} values, expected {expected} for the template"
         )
 
-    data_path = header_path.with_suffix(".s")
     array.astype("<f4").tofile(data_path)
 
     header = template.copy()

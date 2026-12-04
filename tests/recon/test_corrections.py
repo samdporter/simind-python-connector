@@ -634,3 +634,29 @@ def test_pixelwise_pre_smoothing_reduces_the_ratio_bias_in_this_fixture():
 
     assert legacy_bias < -0.01
     assert abs(smoothed_bias) < abs(legacy_bias) / 5.0
+
+
+def test_pixelwise_scatter_ignores_inf_measured_where_total_is_not_positive():
+    projector = _Projector(
+        _penetrate([[[0.0, 4.0]]], [[[0.0, 2.0]]]), ScoringRoutine.PENETRATE
+    )
+    measured = FakeData([[[np.inf, 8.0]]])
+    result = (
+        ScatterCorrection(projector, measured=measured).estimate("image").as_array()
+    )
+    assert np.isfinite(result).all()
+    np.testing.assert_allclose(result, [[[0.0, 4.0]]])
+
+
+@pytest.mark.parametrize("fwhm", [0.0, -1.0, np.nan, np.inf])
+def test_scatter_correction_rejects_invalid_smoothing_fwhm(fwhm):
+    projector = _Projector({}, ScoringRoutine.SCATTWIN)
+    with pytest.raises(ValueError, match="finite and > 0"):
+        ScatterCorrection(projector, smoothing_fwhm_bins=fwhm)
+
+
+def test_smooth_array_rejects_arrays_with_fewer_than_three_dimensions():
+    from simind_python_connector.recon.corrections import _smooth_array
+
+    with pytest.raises(ValueError, match="at least 3 dimensions"):
+        _smooth_array(np.ones((2, 3)), 2.0)

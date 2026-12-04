@@ -29,7 +29,10 @@ class StirSimindAdaptor(_NativeSimindAdaptor):
             raise ImportError("StirSimindAdaptor requires the STIR Python package.")
 
     def _load_output(self, header_path: Path) -> Any:
-        return stir.ProjData.read_from_file(str(header_path))
+        proj_data = stir.ProjData.read_from_file(str(header_path))
+        if hasattr(stir, "ProjDataInMemory"):
+            return stir.ProjDataInMemory(proj_data)
+        return proj_data
 
     def _voxel_sizes_mm(self, image: Any) -> tuple[float, float, float]:
         # STIR coordinates are 1-based: [1] is z, [2] is y, [3] is x.

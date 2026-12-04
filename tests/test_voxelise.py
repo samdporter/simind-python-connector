@@ -128,3 +128,22 @@ def test_absolute_concentrations_are_painted_as_magnitudes():
 def test_unsupported_shapes_raise(source):
     with pytest.raises(NotImplementedError):
         voxelise(AnalyticPhantom(source), (8, 8, 8), (4.0, 4.0, 4.0))
+
+
+@pytest.mark.parametrize(
+    "shape_zyx, voxel_size_mm, supersample, match",
+    [
+        ((0, 4, 4), (4.0, 4.0, 4.0), 1, "shape_zyx"),
+        ((4, -1, 4), (4.0, 4.0, 4.0), 1, "shape_zyx"),
+        ((4, 4, 4), (4.0, 0.0, 4.0), 1, "voxel_size_mm"),
+        ((4, 4, 4), (4.0, math.nan, 4.0), 1, "voxel_size_mm"),
+        ((4, 4, 4), (4.0, 4.0, 4.0), 0, "supersample"),
+        ((4, 4, 4), (4.0, 4.0, 4.0), 1.5, "supersample"),
+    ],
+)
+def test_voxelise_validates_grid_parameters(
+    shape_zyx, voxel_size_mm, supersample, match
+):
+    phantom = AnalyticPhantom(Box((1.0, 1.0, 1.0)))
+    with pytest.raises(ValueError, match=match):
+        voxelise(phantom, shape_zyx, voxel_size_mm, supersample=supersample)

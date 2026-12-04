@@ -189,3 +189,31 @@ def test_valid_values_are_accepted(key, value):
     switches = RuntimeSwitches()
     switches.set_switch(key, value)
     assert switches.switches[key] == value
+
+
+def test_false_empty_and_slash_switch_values_are_rejected():
+    switches = RuntimeSwitches()
+    for bad in (False, np.bool_(False)):
+        with pytest.raises(ValueError, match="False"):
+            switches.set_switch("HO", bad)
+        with pytest.raises(ValueError, match="False"):
+            switches.set_switch("PX", bad)
+    with pytest.raises(ValueError, match="requires a value"):
+        switches.set_switch("PX", np.bool_(True))
+    with pytest.raises(ValueError, match="empty"):
+        switches.set_switch("FW", "")
+    with pytest.raises(ValueError, match="'/'"):
+        switches.set_switch("FW", "win/MP")
+
+
+def test_np_bool_true_is_normalised_for_valueless_switch():
+    switches = RuntimeSwitches()
+    switches.set_switch("HO", np.bool_(True))
+    assert switches.switches["HO"] is True
+
+
+def test_print_available_switches_prints_section_names(capsys):
+    RuntimeSwitches().print_available_switches()
+    output = capsys.readouterr().out
+    assert "Switches for Standard:" in output
+    assert "Switches for {" not in output

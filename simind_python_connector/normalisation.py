@@ -13,6 +13,7 @@ read, and only validated, when method="trimmed".
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 import numpy as np
@@ -66,6 +67,10 @@ def scale_to_reference(
     if method == "trimmed":
         if not 0.0 <= trim_fraction < 0.5:
             raise ValueError(f"trim_fraction must be in [0, 0.5), got {trim_fraction}")
+        if not (math.isfinite(min_component) and min_component >= 0.0):
+            raise ValueError(
+                f"min_component must be finite and >= 0, got {min_component}"
+            )
         keep &= (reference > min_reference) & (component > min_component)
     elif method != "sum":
         raise ValueError(f"unknown method {method!r}; use 'sum' or 'trimmed'")

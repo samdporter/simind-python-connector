@@ -180,11 +180,11 @@ class SimindExecutor:
                 continue
             switch = str(key).upper()
             try:
-                _validate_switch_value(switch, value)
+                value = _validate_switch_value(switch, value)
             except ValueError as exc:
                 raise SimulationError(str(exc)) from exc
             # True stands for a switch without a value, e.g. /HO.
-            switch_parts.append(f"/{key}" if value is True else f"/{key}:{value}")
+            switch_parts.append(f"/{switch}" if value is True else f"/{switch}:{value}")
         if split_projections:
             switch_parts.append("/MP")
         if not switch_parts:

@@ -402,3 +402,71 @@ def test_configure_phantom_enables_interfile_headers(tmp_path, phantom):
     connector.configure_phantom(phantom)
 
     assert connector.get_config().get_flag(14)
+
+
+def test_analytic_no_attenuator_then_voxel_restores_flag_11_and_writes_nonzero_dmi(
+    tmp_path,
+):
+    connector = _connector(tmp_path)
+    assert connector.get_config().get_flag(11)
+    connector.configure_phantom(AnalyticPhantom(PointSource(), attenuator=None))
+    assert not connector.get_config().get_flag(11)
+
+    source = np.ones((2, 3, 4), dtype=np.float32)
+    mu = np.full_like(source, 0.15)
+    _, density_path = connector.configure_voxel_phantom(source, mu, 4.0)
+
+    assert connector.get_config().get_flag(11)
+    assert np.any(np.fromfile(density_path, dtype=np.uint16) > 0)
+
+
+def test_switching_from_library_phantom_restores_flag_15_index_45_and_nema_grid(
+    tmp_path,
+):
+    connector = _connector(tmp_path)
+    cfg = connector.get_config()
+    baseline_flag_15 = cfg.get_flag(15)
+    baseline_index_45 = cfg.get_value(45)
+    nema_indices = (2, 5, 31, 33, 34, 78, 79, 81, 82)
+    baseline_grid = _values(connector, nema_indices)
+
+    connector.configure_phantom(LibraryPhantom.NEMA_IQ)
+    assert cfg.get_flag(15)
+    connector.configure_phantom(AnalyticPhantom(PointSource(), Box((5.0, 5.0, 5.0))))
+
+    assert cfg.get_flag(15) == baseline_flag_15
+    assert cfg.get_value(45) == baseline_index_45
+    # AnalyticPhantom sets 2 and 5 to box half-dims, while the remaining NEMA grid
+    # indices must return to their baseline rather than leaking 0.1 / 110 / 364.
+    for index, expected in zip(nema_indices[2:], baseline_grid[2:]):
+        assert cfg.get_value(index) == expected
+
+
+def test_switching_from_voxel_phantom_restores_index_25(tmp_path):
+    connector = _connector(tmp_path)
+    connector.set_activity(42.0, 2.0)
+    assert connector.get_config().get_value(25) == pytest.approx(84.0)
+
+    ones = np.ones((2, 2, 2), dtype=np.float32)
+    connector.configure_phantom(
+        VoxelPhantom(ones, ones, (4.0, 4.0, 4.0)), time_per_projection_s=1.0
+    )
+    assert connector.get_config().get_value(25) == pytest.approx(8.0)
+
+    connector.configure_phantom(AnalyticPhantom(PointSource(), Box((5.0, 5.0, 5.0))))
+    assert connector.get_config().get_value(25) == pytest.approx(84.0)
+
+
+def test_phantom_reset_preserves_user_config_modified_before_phantom(tmp_path):
+    connector = _connector(tmp_path)
+    cfg = connector.get_config()
+    cfg.set_flag(11, False)
+    cfg.set_value(25, 99.0)
+
+    connector.configure_phantom(LibraryPhantom.ZUBAL_TORSO)
+    connector.configure_phantom(AnalyticPhantom(PointSource(), Box((5.0, 5.0, 5.0))))
+    source = np.ones((2, 2, 2), dtype=np.float32)
+    connector.configure_voxel_phantom(source, np.full_like(source, 0.15), 4.0)
+
+    assert not cfg.get_flag(11)
+    assert cfg.get_value(25) == pytest.approx(99.0)

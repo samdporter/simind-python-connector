@@ -82,6 +82,24 @@ _PHANTOM_SWITCHES = ("PX", "TH", "IF", "BG", "HO", "CO", "FZ") + tuple(
 
 _ZUB_TABLE = "phantom.zub"
 
+_PENETRATE_SLUGS = frozenset(member.slug for member in PenetrateOutputType)
+_SUB_OUTPUT_SUFFIXES = {".h00", ".hs", ".a00", ".s"}
+
+
+def _require_positive_finite(name: str, value: Any) -> float:
+    """Validate that value is a non-boolean finite number > 0 and return float."""
+    try:
+        valid = (
+            not isinstance(value, (bool, np.bool_))
+            and math.isfinite(float(value))
+            and float(value) > 0
+        )
+    except (TypeError, ValueError, OverflowError):
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must be finite and > 0, got {value!r}")
+    return float(value)
+
 
 def _find_zub_table() -> Path:
     """Locate the phantom.zub code table in the installed SIMIND tree."""
@@ -116,12 +134,31 @@ def _find_zub_table() -> Path:
 def _split_voxel_size(voxel_size_mm) -> tuple[float, float]:
     """Return (slice thickness, in-plane size) in mm from a scalar or (z, y, x)."""
     if np.ndim(voxel_size_mm) == 0:
-        size = float(voxel_size_mm)
+        if isinstance(voxel_size_mm, (bool, np.bool_)):
+            raise ValueError("voxel_size_mm must be > 0 and finite")
+        try:
+            size = float(voxel_size_mm)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                "voxel_size_mm must be a scalar or a (z, y, x) tuple"
+            ) from exc
+        if not math.isfinite(size) or size <= 0:
+            raise ValueError("voxel_size_mm must be > 0 and finite")
         return size, size
     try:
-        size_z, size_y, size_x = (float(v) for v in voxel_size_mm)
-    except ValueError as exc:
+        raw = tuple(voxel_size_mm)
+    except TypeError as exc:
         raise ValueError("voxel_size_mm must be a scalar or a (z, y, x) tuple") from exc
+    if len(raw) != 3:
+        raise ValueError("voxel_size_mm must be a scalar or a (z, y, x) tuple")
+    if any(isinstance(v, (bool, np.bool_)) for v in raw):
+        raise ValueError("voxel_size_mm must be > 0 and finite")
+    try:
+        size_z, size_y, size_x = (float(v) for v in raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("voxel_size_mm must be a scalar or a (z, y, x) tuple") from exc
+    if not all(math.isfinite(v) and v > 0 for v in (size_z, size_y, size_x)):
+        raise ValueError("voxel_size_mm must be > 0 and finite")
     if abs(size_y - size_x) > 1e-3:
         raise ValueError(
             f"SIMIND needs square in-plane voxels, got y={size_y} mm and x={size_x} mm"
@@ -241,6 +278,8 @@ class SimindPythonConnector(BaseConnector):
         self._acquisition_radii_cm: Optional[list[float]] = None
         self._phantom_extent_mm: Optional[tuple[float, float]] = None
         self._phantom_mode: Optional[str] = None
+        self._phantom_saved_flags: dict[int, bool] = {}
+        self._phantom_saved_values: dict[int, Any] = {}
         self._orbit_source_paths: tuple[Path, ...] = ()
 
     @staticmethod
@@ -335,36 +374,38 @@ class SimindPythonConnector(BaseConnector):
         does not change the number of photon histories: the source map's
         integer values and NN set those.
         """
-        for name, value in (
-            ("activity_mbq", activity_mbq),
-            ("time_per_projection_s", time_per_projection_s),
-        ):
-            try:
-                valid = (
-                    not isinstance(value, (bool, np.bool_))
-                    and math.isfinite(float(value))
-                    and float(value) > 0
-                )
-            except (TypeError, ValueError, OverflowError):
-                valid = False
-            if not valid:
-                raise ValueError(f"{name} must be finite and > 0, got {value!r}")
-        product = float(activity_mbq) * float(time_per_projection_s)
+        product = _require_positive_finite(
+            "activity_mbq", activity_mbq
+        ) * _require_positive_finite("time_per_projection_s", time_per_projection_s)
         if not math.isfinite(product) or product <= 0:
             raise ValueError(f"product must be finite and > 0, got {product!r}")
         self.config.set_value(25, product)
 
+    def _set_phantom_flag(self, index: int, value: bool) -> None:
+        if index not in self._phantom_saved_flags:
+            self._phantom_saved_flags[index] = self.config.get_flag(index)
+        self.config.set_flag(index, value)
+
+    def _set_phantom_value(self, index: int, value: Any) -> None:
+        if index not in self._phantom_saved_values:
+            self._phantom_saved_values[index] = self.config.get_value(index)
+        self.config.set_value(index, value)
+
     def _reset_phantom_settings(self) -> None:
-        """Remove the switches and map files of an earlier phantom, and the
-        source shifts an earlier analytic phantom set."""
-        if self._phantom_mode == "analytic":
-            for index in (16, 17, 18):
-                self.config.set_value(index, 0.0)
+        """Remove the switches and map files of an earlier phantom, and restore
+        any baseline config flags and indices mutated by phantom configuration."""
+        for index, value in self._phantom_saved_flags.items():
+            self.config.set_flag(index, value)
+        self._phantom_saved_flags.clear()
+        for index, value in self._phantom_saved_values.items():
+            self.config.set_value(index, value)
+        self._phantom_saved_values.clear()
         for switch in _PHANTOM_SWITCHES:
             self.runtime_switches.set_switch(switch, None)
         self.config.set_data_file(5, "none")
         self.config.set_data_file(6, "none")
         self._phantom_extent_mm = None
+        self._phantom_mode = None
 
     def configure_voxel_phantom(
         self,
@@ -442,9 +483,11 @@ class SimindPythonConnector(BaseConnector):
             routine = self._config_scoring_routine()
         elif isinstance(scoring_routine, ScoringRoutine):
             routine = scoring_routine
-        elif isinstance(scoring_routine, int) and not isinstance(scoring_routine, bool):
+        elif isinstance(scoring_routine, numbers.Integral) and not isinstance(
+            scoring_routine, (bool, np.bool_)
+        ):
             try:
-                routine = ScoringRoutine(scoring_routine)
+                routine = ScoringRoutine(int(scoring_routine))
             except ValueError as exc:
                 raise ValueError(
                     f"scoring_routine {scoring_routine!r} is not a valid "
@@ -589,9 +632,11 @@ class SimindPythonConnector(BaseConnector):
                 scoring_routine=scoring_routine,
                 mu_map_type="density",
             )
+            baseline_activity = self.config.get_value(25)
             self.set_activity(
                 float(np.sum(phantom.activity_mbq)), time_per_projection_s
             )
+            self._phantom_saved_values.setdefault(25, baseline_activity)
             return
         if isinstance(phantom, LibraryPhantom):
             self._reset_phantom_settings()
@@ -616,18 +661,18 @@ class SimindPythonConnector(BaseConnector):
         for index, value in zip((2, 3, 4), half_dims):
             cfg.set_value(index, value)
         for index, value in zip((16, 17, 18), phantom.source_shift_cm):
-            cfg.set_value(index, value)
+            self._set_phantom_value(index, value)
 
         if phantom.attenuator is None:
             # A box around the source keeps SIMIND away from the voxel maps of
             # an earlier set-up; with Flag 11 off it does not attenuate.
             phantom_code, phantom_dims = 2, half_dims
-            cfg.set_flag(11, False)
+            self._set_phantom_flag(11, False)
         else:
             phantom_code, phantom_dims = phantoms._code_and_half_dims(
                 phantom.attenuator
             )
-            cfg.set_flag(11, True)
+            self._set_phantom_flag(11, True)
         cfg.set_value(14, phantom_code)
         for index, value in zip((5, 6, 7), phantom_dims):
             cfg.set_value(index, value)
@@ -657,22 +702,22 @@ class SimindPythonConnector(BaseConnector):
         cfg.set_value(15, code)
         cfg.set_data_file(5, base_name)
         cfg.set_data_file(6, base_name)
-        cfg.set_flag(15, True)  # write the aligned density, the ground truth
+        self._set_phantom_flag(15, True)  # write the aligned density, the ground truth
         # SIMIND resolves /FZ against its working directory, so the code table
         # has to sit next to the run's inputs.
         shutil.copy2(_find_zub_table(), self.output_dir / _ZUB_TABLE)
-        cfg.set_value(45, zub_section)
+        self._set_phantom_value(45, zub_section)
         self.runtime_switches.set_switch("FZ", Path(_ZUB_TABLE).stem)
         if phantom is LibraryPhantom.NEMA_IQ:
             # SIMIND manual, voxel phantom table; the file is 364 wide, although
             # the table says 384.
-            cfg.set_value(31, 0.1)
-            cfg.set_value(2, 11.0)
-            cfg.set_value(5, 11.0)
-            cfg.set_value(33, 1)
-            cfg.set_value(34, 110)
+            self._set_phantom_value(31, 0.1)
+            self._set_phantom_value(2, 11.0)
+            self._set_phantom_value(5, 11.0)
+            self._set_phantom_value(33, 1)
+            self._set_phantom_value(34, 110)
             for index in (78, 79, 81, 82):
-                cfg.set_value(index, 364)
+                self._set_phantom_value(index, 364)
 
     def configure_acquisition(self, geometry: ProjectionGeometry) -> None:
         """Use the projection geometry of a measured acquisition.
@@ -683,7 +728,20 @@ class SimindPythonConnector(BaseConnector):
         STIR's start angle is SIMIND's plus 180 degrees, which the
         converter adds back to the outputs.
         """
-        if abs(geometry.bin_size_mm - geometry.axial_size_mm) > 1e-3:
+        if (
+            isinstance(geometry.num_projections, (bool, np.bool_))
+            or not isinstance(geometry.num_projections, numbers.Integral)
+            or geometry.num_projections <= 0
+        ):
+            raise ValueError(
+                "num_projections must be a positive integer, "
+                f"got {geometry.num_projections!r}"
+            )
+        bin_size_mm = _require_positive_finite("bin_size_mm", geometry.bin_size_mm)
+        axial_size_mm = _require_positive_finite(
+            "axial_size_mm", geometry.axial_size_mm
+        )
+        if abs(bin_size_mm - axial_size_mm) > 1e-3:
             raise ValueError(
                 "SIMIND has one projection pixel size, but the bin size "
                 f"({geometry.bin_size_mm} mm) and axial size "
@@ -693,14 +751,18 @@ class SimindPythonConnector(BaseConnector):
             raise ValueError(
                 f"extent of rotation must be in (0, 360.5], got {geometry.extent_deg}"
             )
-        if (
-            geometry.radii_mm is not None
-            and len(geometry.radii_mm) != geometry.num_projections
-        ):
-            raise ValueError(
-                f"{len(geometry.radii_mm)} radii given for "
-                f"{geometry.num_projections} projections"
-            )
+        if geometry.radii_mm is not None:
+            if len(geometry.radii_mm) != geometry.num_projections:
+                raise ValueError(
+                    f"{len(geometry.radii_mm)} radii given for "
+                    f"{geometry.num_projections} projections"
+                )
+            for radius in geometry.radii_mm:
+                _require_positive_finite("radii_mm values", radius)
+        elif geometry.radius_mm is None:
+            raise ValueError("either radius_mm or radii_mm must be provided")
+        else:
+            _require_positive_finite("radius_mm", geometry.radius_mm)
 
         cfg = self.config
         cfg.set_flag(5, True)
@@ -890,8 +952,17 @@ class SimindPythonConnector(BaseConnector):
             processes, split = self._mpi
             if split:
                 raw_projections = self.config.get_value(29)
+                if isinstance(raw_projections, (bool, np.bool_)):
+                    raise ValueError(
+                        "split_projections needs the number of projections "
+                        f"(Index 29) to be an integer > 0, got "
+                        f"{type(raw_projections).__name__}"
+                    )
                 try:
-                    num_projections = int(round(float(raw_projections)))
+                    proj_float = float(raw_projections)
+                    if not math.isfinite(proj_float) or not proj_float.is_integer():
+                        raise ValueError("not an integer")
+                    num_projections = int(proj_float)
                 except (TypeError, ValueError, OverflowError) as exc:
                     # Report only the type: interpolating a repr() of a huge
                     # int/Fraction can itself raise the int-string digit limit.
@@ -900,6 +971,11 @@ class SimindPythonConnector(BaseConnector):
                         f"(Index 29) to be an integer, got "
                         f"{type(raw_projections).__name__}"
                     ) from exc
+                if num_projections <= 0:
+                    raise ValueError(
+                        "split_projections needs the number of projections "
+                        f"(Index 29) to be > 0, got {num_projections}"
+                    )
                 if num_projections % processes != 0:
                     raise ValueError(
                         f"split_projections needs the number of projections "
@@ -1100,8 +1176,9 @@ class SimindPythonConnector(BaseConnector):
             f"{self.output_prefix}_dns.dmi",
             "scattwin.win",
         }
-        if window_file is not None and window_file.parent == self.output_dir:
-            protected.add(window_file.name)
+        for win in (window_file, self._window_file_path):
+            if win is not None and win.parent == self.output_dir:
+                protected.add(win.name)
         for slot in (5, 6):
             try:
                 protected.add(self.config.get_data_file(slot))
@@ -1116,24 +1193,29 @@ class SimindPythonConnector(BaseConnector):
         def is_protected(path: Path) -> bool:
             return path.name in protected or bool(_file_identity(path) & protected_ids)
 
+        sub_prefix = f"{self.output_prefix}_"
         for path in sorted(self.output_dir.iterdir()):
             if not path.is_file() or is_protected(path):
                 continue
-            stem_ok = path.stem == self.output_prefix or path.stem.startswith(
-                f"{self.output_prefix}_"
-            )
-            if not stem_ok:
-                continue
-            if (
-                path.suffix in self._OUTPUT_SUFFIXES
-                or re.fullmatch(r"\.h\d{2}", path.suffix)
-                or (
-                    path.suffix.startswith(".b")
-                    and path.suffix[2:].isdigit()
-                    and path.stem == self.output_prefix
-                )
+            if path.stem == self.output_prefix:
+                if path.suffix in self._OUTPUT_SUFFIXES or re.fullmatch(
+                    r"\.[hb]\d{2,}", path.suffix
+                ):
+                    path.unlink()
+            elif path.stem.startswith(sub_prefix) and (
+                path.suffix in _SUB_OUTPUT_SUFFIXES
+                or re.fullmatch(r"\.h\d{2,}", path.suffix)
             ):
-                path.unlink()
+                rest = path.stem[len(sub_prefix) :]
+                base = rest.removesuffix("_tmpl")
+                if (
+                    re.fullmatch(r"(?:tot|sca|pri|air)_w\d+", base)
+                    or re.fullmatch(r"component_\d+", rest)
+                    or re.fullmatch(r"b\d{2}", base)
+                    or base in _PENETRATE_SLUGS
+                    or rest == f"{self.output_prefix}_tmpl"
+                ):
+                    path.unlink()
 
         for suffix in (".res", ".bis", ".spe", ".cor", ".hct", ".ict"):
             stale = self.output_dir / f"{self.output_prefix}{suffix}"

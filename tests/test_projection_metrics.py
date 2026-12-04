@@ -101,6 +101,19 @@ def test_tew_rejects_non_positive_widths():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("bad_width", [float("nan"), float("inf")])
+def test_tew_rejects_non_finite_widths(bad_width):
+    with pytest.raises(ValueError, match="finite"):
+        helpers.tew_scatter_estimate(
+            np.zeros(1),
+            np.zeros(1),
+            lower_width_kev=bad_width,
+            photopeak_width_kev=20.0,
+            upper_width_kev=20.0,
+        )
+
+
+@pytest.mark.unit
 def test_tew_correction_subtracts_the_estimate_and_clips_at_zero():
     photopeak = np.array([10.0, 2.0])
     lower = np.array([2.0, 3.0])
@@ -166,6 +179,22 @@ def test_zero_history_fraction_counts_the_weight_sent_to_zero():
 def test_zero_history_fraction_rejects_an_out_of_range_scale():
     with pytest.raises(ValueError, match="quantization_scale"):
         helpers.zero_history_fraction(np.ones(2), 0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "source",
+    [np.array([-1.0, 1.0]), np.array([np.nan, 1.0]), np.array([np.inf, 1.0])],
+)
+def test_source_weights_rejects_negative_or_non_finite_values(source):
+    with pytest.raises(ValueError):
+        helpers.source_weights(source, 1.0)
+
+
+@pytest.mark.unit
+def test_zero_history_fraction_rejects_empty_source():
+    with pytest.raises(ValueError, match="empty"):
+        helpers.zero_history_fraction(np.array([]), 1.0)
 
 
 @pytest.mark.unit

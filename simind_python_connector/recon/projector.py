@@ -73,6 +73,10 @@ class SimindProjector:
         return self.last_outputs
 
 
+def _as_array(value: Any) -> Any:
+    return value.as_array() if hasattr(value, "as_array") else value
+
+
 def reference_normaliser(
     fast_model: Any,
     component: str = "geom_coll_primary",
@@ -92,7 +96,7 @@ def reference_normaliser(
             outputs[component].as_array(),
             fast_model.direct(image).as_array(),
             method=method,
-            mask=mask,
+            mask=_as_array(mask),
             **scale_kwargs,
         )
 
@@ -119,7 +123,7 @@ def measured_normaliser(
             outputs[component].as_array(),
             measured.as_array(),
             method=method,
-            mask=mask,
+            mask=_as_array(mask),
             **scale_kwargs,
         )
 

@@ -100,3 +100,56 @@ def test_library_phantom_values():
 def test_voxel_phantom_masks_default_to_empty():
     phantom = VoxelPhantom(np.ones((2, 2, 2)), np.ones((2, 2, 2)), (4.0, 4.0, 4.0))
     assert phantom.masks == {}
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Ellipsoid((0.0, 1.0, 1.0)),
+        lambda: Ellipsoid((1.0, -1.0, 1.0)),
+        lambda: Ellipsoid((1.0, 1.0, np.nan)),
+        lambda: Box((0.0, 1.0, 1.0)),
+        lambda: Box((1.0, np.inf, 1.0)),
+        lambda: HorizontalCylinder(0.0, (1.0, 1.0)),
+        lambda: HorizontalCylinder(1.0, (-1.0, 1.0)),
+        lambda: VerticalCylinder(np.nan, (1.0, 1.0)),
+        lambda: VerticalCylinder(1.0, (1.0, 0.0)),
+    ],
+)
+def test_analytic_shapes_reject_non_positive_or_non_finite_dimensions(factory):
+    with pytest.raises(ValueError, match="positive and finite"):
+        factory()
+
+
+@pytest.mark.parametrize(
+    "kwargs, match",
+    [
+        (
+            {
+                "activity_mbq": np.ones((2, 2)),
+                "density_g_cm3": np.ones((2, 2)),
+                "voxel_size_mm": (4.0, 4.0, 4.0),
+            },
+            "3D arrays",
+        ),
+        (
+            {
+                "activity_mbq": np.ones((2, 2, 2)),
+                "density_g_cm3": np.ones((2, 2, 3)),
+                "voxel_size_mm": (4.0, 4.0, 4.0),
+            },
+            "does not match",
+        ),
+        (
+            {
+                "activity_mbq": np.ones((2, 2, 2)),
+                "density_g_cm3": np.ones((2, 2, 2)),
+                "voxel_size_mm": (4.0, 0.0, 4.0),
+            },
+            "positive and finite",
+        ),
+    ],
+)
+def test_voxel_phantom_validates_arrays_and_voxel_size(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        VoxelPhantom(**kwargs)

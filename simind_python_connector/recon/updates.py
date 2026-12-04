@@ -69,7 +69,10 @@ class AdditiveUpdater:
     def update_now(self, iteration: int, image: Any) -> None:
         start = time.perf_counter()
         estimate = self.correction.estimate(image)
-        self.raw = self.raw * (1.0 - self.damping) + estimate * self.damping
+        if self.damping == 1.0:
+            self.raw = estimate.clone()
+        else:
+            self.raw = self.raw * (1.0 - self.damping) + estimate * self.damping
         self.current = self.raw.maximum(self.floor)
         self.history.append(
             UpdateRecord(

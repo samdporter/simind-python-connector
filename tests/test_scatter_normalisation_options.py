@@ -1,9 +1,13 @@
 """The scatter-normalisation tutorial exposes five usable strategies."""
 
+import ast
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from examples._scatter_normalisation import STRATEGIES, strategy_options
+from simind_python_connector.connectors.python_connector import SimindPythonConnector
 
 
 class _Array:
@@ -36,3 +40,30 @@ def test_every_scatter_normalisation_strategy_is_constructible():
     for title in ("Reference, sum", "Reference, trimmed"):
         normalise = options[title]["projector"]["normalise"]
         assert normalise(outputs, None) == pytest.approx(1.0)
+
+
+@pytest.mark.unit
+def test_plot_12_builds_valid_simind_output_prefixes_for_all_strategies():
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "examples"
+        / "mc_scatter"
+        / "plot_12_scatter_normalisation.py"
+    )
+    tree = ast.parse(script.read_text(), filename=str(script))
+    reconstruct = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "reconstruct"
+    )
+    slug_assign = next(
+        node
+        for node in reconstruct.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "slug" for t in node.targets)
+    )
+    slug_expr = compile(ast.Expression(slug_assign.value), str(script), "eval")
+
+    for title in STRATEGIES:
+        slug = eval(slug_expr, {"re": __import__("re"), "title": title})
+        SimindPythonConnector._validate_output_prefix(f"{slug}_12345")

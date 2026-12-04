@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,12 @@ def poisson_nll(measured: Any, mean: Any) -> float:
     with counts has a mean <= 0.
     """
     measured, mean = _array(measured), _array(mean)
+    if measured.shape != mean.shape:
+        raise ValueError(
+            f"measured shape {measured.shape} does not match mean shape {mean.shape}"
+        )
+    if np.isnan(measured).any() or np.isnan(mean).any():
+        return float("nan")
     positive = mean > 0
     if np.any((measured > 0) & ~positive):
         return float("inf")
@@ -35,6 +42,8 @@ def effective_objective(measured: Any, correction: Any, floor: float = 1e-5) -> 
     updates. A rising trend beyond Monte Carlo noise suggests changing the
     update interval or damping.
     """
+    if not (math.isfinite(floor) and floor > 0.0):
+        raise ValueError(f"floor must be > 0 and finite, got {floor}")
     if correction.last_accurate is None:
         raise ValueError("effective_objective is available after the first estimate")
     mean = (correction.last_accurate + correction.base_additive).maximum(floor)

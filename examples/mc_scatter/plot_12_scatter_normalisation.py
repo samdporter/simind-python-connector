@@ -31,6 +31,7 @@ is the hot-sphere mean over the background mean, divided by the true 8:1 ratio.
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -113,10 +114,11 @@ def reconstruct(seed, title, measured):
         nema_phantom.total_mbq,
         _nema.REFERENCE_TIME_S,
     )[title]
+    slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
     projector = SimindProjector(
         _nema.make_adaptor(
             estimate_dir,
-            f"{title}_{seed}",
+            f"{slug}_{seed}",
             quantization_scale=ESTIMATE_QUANTIZATION_SCALE,
             histories=1,
         ),

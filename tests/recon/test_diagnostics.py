@@ -58,3 +58,29 @@ def test_effective_objective_floors_a_zero_mean_bin_under_counts():
 
     assert poisson_nll([2.0, 3.0], [1.5, 0.0]) == math.inf
     assert np.isfinite(effective_objective(measured, correction))
+
+
+def test_poisson_nll_rejects_shape_mismatch():
+    with pytest.raises(ValueError, match="does not match"):
+        poisson_nll([1.0, 2.0], [1.0, 2.0, 3.0])
+
+
+@pytest.mark.parametrize(
+    "measured, mean",
+    [
+        ([0.0, 1.0], [np.nan, 1.0]),
+        ([1.0, 1.0], [np.nan, 1.0]),
+        ([np.nan, 1.0], [0.0, 1.0]),
+    ],
+)
+def test_poisson_nll_returns_nan_when_either_array_has_nan(measured, mean):
+    assert math.isnan(poisson_nll(measured, mean))
+
+
+@pytest.mark.parametrize("floor", [0.0, -1.0, math.nan, math.inf])
+def test_effective_objective_rejects_non_positive_or_non_finite_floor(floor):
+    correction = SimpleNamespace(
+        last_accurate=FakeData([[[1.0]]]), base_additive=FakeData([[[0.0]]])
+    )
+    with pytest.raises(ValueError, match="floor must be > 0"):
+        effective_objective(FakeData([[[1.0]]]), correction, floor=floor)

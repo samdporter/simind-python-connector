@@ -127,6 +127,17 @@ class TestSchneiderDensityConversion:
         assert densities[2] == pytest.approx(soft_tissue, rel=1e-6)
         assert densities[3] == pytest.approx(bone, rel=1e-6)
 
+    def test_piecewise_preserves_nan(self):
+        """NaN entries remain NaN instead of turning into 0.0."""
+        hu_values = np.array([-1000.0, np.nan, 0.0], dtype=np.float32)
+        densities = hu_to_density_schneider_piecewise(hu_values)
+
+        assert np.isnan(densities[1])
+        assert np.isfinite(densities[0])
+        assert densities[2] == pytest.approx(
+            get_schneider_tissue_info(0)["density_g_cm3"], rel=1e-6
+        )
+
     def test_schneider_array_shapes(self):
         """Test that Schneider functions handle different array shapes."""
         # 1D array

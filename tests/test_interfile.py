@@ -527,6 +527,19 @@ def test_read_projection_geometry_equal_radii_is_circular():
 
 
 @pytest.mark.unit
+def test_read_projection_geometry_zero_mean_radii():
+    zero_text = _CIRCULAR_HEADER.replace("Radius := 250", "Radii := {0, 0, 0}")
+    zero_geom = read_projection_geometry(InterfileHeader.from_text(zero_text))
+    assert zero_geom.radius_mm == 0.0
+    assert zero_geom.radii_mm is None
+
+    sym_text = _CIRCULAR_HEADER.replace("Radius := 250", "Radii := {-10, 10}")
+    sym_geom = read_projection_geometry(InterfileHeader.from_text(sym_text))
+    assert sym_geom.radius_mm is None
+    assert sym_geom.radii_mm == (-10.0, 10.0)
+
+
+@pytest.mark.unit
 def test_orbit_key_decides_between_radius_and_radii():
     circular = _CIRCULAR_HEADER.replace(
         "Radius := 250",
@@ -1094,6 +1107,7 @@ def _geometry(**changes):
 def test_time_per_projection():
     assert _geometry().time_per_projection_s == pytest.approx(20.0)
     assert _geometry(image_duration_s=None).time_per_projection_s is None
+    assert _geometry(num_projections=0).time_per_projection_s is None
 
 
 @pytest.mark.unit
@@ -1332,3 +1346,16 @@ def test_write_in_template_geometry_keeps_geometry_keys_and_the_template(tmp_pat
     assert written["image scaling factor [2]"] == "1"
     assert written["quantification units"] == "1"
     assert template.as_dict() == before
+
+
+@pytest.mark.unit
+def test_write_in_template_geometry_rejects_data_path_collision(tmp_path):
+    template = InterfileHeader.from_text(_TEMPLATE_TEXT)
+    array = np.arange(24, dtype=np.float64).reshape(3, 2, 4)
+    binary_path = tmp_path / "copy.s"
+    binary_path.write_bytes(b"existing-binary")
+
+    with pytest.raises(ValueError, match="header_path"):
+        write_in_template_geometry(array, template, binary_path)
+
+    assert binary_path.read_bytes() == b"existing-binary"

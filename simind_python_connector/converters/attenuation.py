@@ -26,6 +26,15 @@ def get_attenuation_coefficient(material, energy_kev, file_path=None):
     Returns:
         float: Linear attenuation coefficient in cm^-1
     """
+    try:
+        energy = float(energy_kev)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"energy_kev must be finite and > 0, got {energy_kev!r}"
+        ) from exc
+    if not np.isfinite(energy) or energy <= 0:
+        raise ValueError(f"energy_kev must be finite and > 0, got {energy_kev!r}")
+
     density_water = 1.0  # g/cm^3
     density_bone = 1.85  # g/cm^3 for cortical bone
 
@@ -44,7 +53,7 @@ def get_attenuation_coefficient(material, energy_kev, file_path=None):
     else:
         table = load_table(filename)
 
-    mass_attn_coeffs = np.interp(energy_kev / 1000.0, table[:, 0], table[:, 1])
+    mass_attn_coeffs = np.interp(energy / 1000.0, table[:, 0], table[:, 1])
 
     if material == "water":
         return mass_attn_coeffs * density_water
@@ -84,6 +93,7 @@ def hu_to_attenuation(image_array, photon_energy_kev, file_path=None):
     )  # from 0 HU (water) to 1000 HU (bone)
 
     # Compute attenuation map using the bilinear model
+    image_array = np.asarray(image_array, dtype=float)
     attenuation_map = np.where(
         image_array <= HU_water,
         mu_air + slope_soft * (image_array + 1000),
@@ -118,6 +128,7 @@ def hu_to_density(image_array):
     slope_soft = (density_water - density_air) / (HU_water - HU_air)
     slope_bone = (density_bone - density_water) / (HU_bone - HU_water)
 
+    image_array = np.asarray(image_array, dtype=float)
     density_map = np.where(
         image_array <= HU_water,
         density_air + slope_soft * (image_array - HU_air),
@@ -166,6 +177,7 @@ def attenuation_to_density(attenuation_array, photon_energy_kev, file_path=None)
         warnings.warn("Bone attenuation not greater than water")
         slope_bone = 1.0
 
+    attenuation_array = np.asarray(attenuation_array, dtype=float)
     density_map = np.where(
         attenuation_array <= mu_water,
         slope_soft * attenuation_array,
@@ -233,13 +245,12 @@ def hu_to_density_schneider_piecewise(image_array):
     """
     schneider_data = load_schneider_data()
 
-    density_map = np.zeros(np.shape(image_array), dtype=np.float32)
+    arr = np.asarray(image_array, dtype=float)
+    density_map = np.zeros(arr.shape, dtype=np.float32)
 
     # Sort tissues by HU_lo for processing
     tissues = sorted(schneider_data.items(), key=lambda x: x[1]["HU_lo (HU)"])
-    image_array = np.clip(
-        image_array, tissues[0][1]["HU_lo (HU)"], tissues[-1][1]["HU_hi (HU)"]
-    )
+    clipped = np.clip(arr, tissues[0][1]["HU_lo (HU)"], tissues[-1][1]["HU_hi (HU)"])
 
     for tissue_name, tissue_data in tissues:
         hu_lo = tissue_data["HU_lo (HU)"]
@@ -248,9 +259,10 @@ def hu_to_density_schneider_piecewise(image_array):
         density_g_cm3 = density_mg_cm3 / 1000.0  # Convert to g/cm³
 
         # Simple assignment: any HU in range gets this density
-        mask = (image_array >= hu_lo) & (image_array <= hu_hi)
+        mask = (clipped >= hu_lo) & (clipped <= hu_hi)
         density_map[mask] = density_g_cm3
 
+    density_map[np.isnan(arr)] = np.nan
     return density_map
 
 

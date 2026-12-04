@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from simind_python_connector.core.executor import SimindExecutor
@@ -602,3 +603,25 @@ def test_executor_serialize_switches_preserves_bare_none_and_mp() -> None:
     )
 
     assert token == "/IF:case01.inp/HO/NN:3/MP"
+
+
+def test_executor_serialize_switches_normalises_case_and_np_bool() -> None:
+    token = SimindExecutor._serialize_switches(
+        {"nn": 2, "ho": np.bool_(True), "fw": "windows"}
+    )
+
+    assert token == "/NN:2/HO/FW:windows"
+
+
+@pytest.mark.parametrize(
+    "switches",
+    [
+        {"HO": False},
+        {"HO": np.bool_(False)},
+        {"FW": ""},
+        {"FW": "bad/MP"},
+    ],
+)
+def test_executor_serialize_switches_rejects_invalid_values(switches: dict) -> None:
+    with pytest.raises(SimulationError):
+        SimindExecutor._serialize_switches(switches)

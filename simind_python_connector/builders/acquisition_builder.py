@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import warnings
 from pathlib import Path
@@ -82,11 +83,11 @@ class STIRSPECTAcquisitionDataBuilder:
         matrix_size_2 = int(self.header.get("!matrix size [2]", 128))
         num_projections = int(self.header.get("!number of projections", 1))
         if self.pixel_array is None:
-            self.pixel_array = np.zeros(
+            pixel_array = np.zeros(
                 (1, matrix_size_2, num_projections, matrix_size_1), dtype=np.float32
             )
         else:
-            self.pixel_array = np.array(self.pixel_array, dtype=np.float32)
+            pixel_array = np.array(self.pixel_array, dtype=np.float32)
 
         expected_shape = (
             1,
@@ -94,9 +95,9 @@ class STIRSPECTAcquisitionDataBuilder:
             num_projections,
             matrix_size_1,
         )
-        if self.pixel_array.shape != expected_shape:
+        if pixel_array.shape != expected_shape:
             raise ValueError(
-                f"pixel array shape {self.pixel_array.shape} does not match "
+                f"pixel array shape {pixel_array.shape} does not match "
                 f"header dimensions {expected_shape} "
                 "(tof, axial, view, bin)"
             )
@@ -114,12 +115,12 @@ class STIRSPECTAcquisitionDataBuilder:
                 for key, value in self.header.items():
                     f.write(f"{key} := {value}\n")
 
-            self.pixel_array.tofile(raw_file_path)
+            pixel_array.tofile(raw_file_path)
 
             backend = _native.resolve_backend(self.backend)
             acqdata = _native.load_acquisition(str(header_path), backend)
             return _native.refill_acquisition(
-                acqdata, self.pixel_array, str(header_path), backend
+                acqdata, pixel_array, str(header_path), backend
             )
 
         if output_path is None:
@@ -128,7 +129,11 @@ class STIRSPECTAcquisitionDataBuilder:
 
         return _write(Path(output_path))
 
-    def build_multi_energy(self, output_path_base="temp", multiple_data_files=True):
+    def build_multi_energy(
+        self,
+        output_path_base: str | os.PathLike = "temp",
+        multiple_data_files=True,
+    ):
         """
         If multiple energy windows are available (as extracted in self.energy_windows),
         build and save separate AcquisitionData files for each energy window. At the
@@ -195,6 +200,10 @@ class STIRSPECTAcquisitionDataBuilder:
                 np.arange(total_projections), num_windows
             )
 
+        base_path = Path(output_path_base)
+        if base_path.suffix == ".hs":
+            base_path = base_path.with_suffix("")
+
         original_pixel_array = self.pixel_array
         original_header = dict(self.header)
         duration = original_header.get("!image duration (sec)[1]")
@@ -212,7 +221,7 @@ class STIRSPECTAcquisitionDataBuilder:
                     self.header["!image duration (sec)[1]"] = (
                         f"{float(duration) * len(frames) / total_projections:g}"
                     )
-                output_path = output_path_base + f"_ew{idx + 1}"
+                output_path = base_path.with_name(f"{base_path.name}_ew{idx + 1}")
                 self.pixel_array = original_pixel_array[:, :, frames, :]
                 acqdata = self.build(output_path=output_path)
                 acqdata_list.append(acqdata)
@@ -351,9 +360,9 @@ class STIRSPECTAcquisitionDataBuilder:
                         )
 
                     if (0x0018, 0x1242) in rot_item:
-                        time_per_projection = str(
-                            rot_item[(0x0018, 0x1242)].value / 1000
-                        )
+                        frame_duration = rot_item[(0x0018, 0x1242)].value
+                        if frame_duration is not None:
+                            time_per_projection = str(frame_duration / 1000)
 
                     if time_per_projection is not None and num_frames is not None:
                         self.header["number of time frames"] = str(1)
@@ -452,6 +461,7 @@ class STIRSPECTAcquisitionDataBuilder:
                         det_info_seq_tag = (0x0055, 0x1022)
                         tomo_view_offset_tag = (0x0013, 0x101E)
 
+                        fallback_to_mean = True
                         if det_info_seq_tag in ds:
                             det_seq = ds[det_info_seq_tag].value
                             if len(det_seq) > 0:
@@ -460,8 +470,9 @@ class STIRSPECTAcquisitionDataBuilder:
                                     tvo = det_item[tomo_view_offset_tag].value
                                     if (
                                         hasattr(tvo, "__iter__")
-                                        or isinstance(tvo, (list, tuple))
-                                    ) and len(tvo) > 1:
+                                        and not isinstance(tvo, (bytes, bytearray, str))
+                                        and len(tvo) > 1
+                                    ):
                                         # Compute radial positions by adding tomo view
                                         # offsets to the mean radial position
                                         radial_positions = [
@@ -493,12 +504,22 @@ class STIRSPECTAcquisitionDataBuilder:
                                             )
                                             self.header["orbit"] = "non-circular"
                                             self.header.pop("Radius", None)
+                                        fallback_to_mean = False
                                     else:
-                                        self.header["Radius"] = str(
-                                            mean_radial_position + float(tvo)
-                                        )
-                                        self.header["orbit"] = "circular"
-                        else:
+                                        try:
+                                            offset = float(tvo)
+                                        except (TypeError, ValueError):
+                                            warnings.warn(
+                                                "Ignoring non-numeric Tomo View "
+                                                "Offset; using mean radial position."
+                                            )
+                                        else:
+                                            self.header["Radius"] = str(
+                                                mean_radial_position + offset
+                                            )
+                                            self.header["orbit"] = "circular"
+                                            fallback_to_mean = False
+                        if fallback_to_mean:
                             self.header["Radius"] = str(mean_radial_position)
                             self.header["orbit"] = "circular"
                     else:

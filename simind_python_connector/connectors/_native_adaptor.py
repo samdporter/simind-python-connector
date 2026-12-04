@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numbers
 from abc import abstractmethod
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -63,7 +64,7 @@ class _NativeSimindAdaptor(BaseConnector):
     ) -> None:
         self._require_backend()
         # bool satisfies isinstance(..., int) and would silently become a code.
-        if isinstance(scoring_routine, bool):
+        if isinstance(scoring_routine, (bool, np.bool_)):
             raise ValueError(
                 f"scoring_routine must not be a boolean, got {scoring_routine!r}"
             )
@@ -75,8 +76,8 @@ class _NativeSimindAdaptor(BaseConnector):
             simind_version=simind_version,
         )
         self._scoring_routine = (
-            ScoringRoutine(scoring_routine)
-            if isinstance(scoring_routine, int)
+            ScoringRoutine(int(scoring_routine))
+            if isinstance(scoring_routine, numbers.Integral)
             else scoring_routine
         )
         self._mu_map_type = mu_map_type
@@ -395,7 +396,7 @@ class _NativeSimindAdaptor(BaseConnector):
             self._phantom is None or isinstance(self._phantom, VoxelPhantom)
         ):
             return self._scoring_routine
-        return ScoringRoutine(int(float(self.get_config().get_value(84))))
+        return self.python_connector._config_scoring_routine()
 
     def get_config(self) -> SimulationConfig:
         return self.python_connector.get_config()

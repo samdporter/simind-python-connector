@@ -36,3 +36,17 @@ def test_importing_recon_does_not_load_backends_or_scipy():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_importing_recon_cil_and_osem_does_not_load_backends():
+    code = (
+        "import sys\n"
+        "import simind_python_connector.recon.cil\n"
+        "import simind_python_connector.recon.osem\n"
+        "heavy = ('cil', 'sirf', 'stir', 'scipy')\n"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in heavy))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"

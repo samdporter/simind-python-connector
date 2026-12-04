@@ -9,6 +9,8 @@ from simind_python_connector.converters.attenuation import (
     attenuation_to_density,
     density_to_attenuation,
     get_attenuation_coefficient,
+    hu_to_attenuation,
+    hu_to_density,
 )
 from simind_python_connector.data import load_table
 
@@ -66,3 +68,37 @@ def test_density_round_trip(energy_kev: float) -> None:
     density = np.array([0.0, 0.5, 1.0, 1.5, 1.85])
     mu = density_to_attenuation(density, energy_kev)
     assert attenuation_to_density(mu, energy_kev) == pytest.approx(density)
+
+
+@pytest.mark.parametrize("bad_energy", [0.0, -50.0, np.nan, np.inf, -np.inf])
+def test_get_attenuation_coefficient_rejects_invalid_energy(
+    attenuation_tables: Path, bad_energy: float
+) -> None:
+    with pytest.raises(ValueError, match="energy_kev"):
+        get_attenuation_coefficient(
+            "water", bad_energy, file_path=str(attenuation_tables)
+        )
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.int8, np.int16])
+def test_hu_conversions_avoid_integer_overflow_and_wraparound(dtype) -> None:
+    values = (
+        [0, 10, 100] if np.issubdtype(dtype, np.unsignedinteger) else [-100, 0, 100]
+    )
+    arr = np.array(values, dtype=dtype)
+    ref = np.array(values, dtype=float)
+
+    np.testing.assert_allclose(
+        hu_to_attenuation(arr, 140.0), hu_to_attenuation(ref, 140.0)
+    )
+    np.testing.assert_allclose(hu_to_density(arr), hu_to_density(ref))
+    np.testing.assert_allclose(
+        hu_to_attenuation(values, 140.0), hu_to_attenuation(ref, 140.0)
+    )
+    np.testing.assert_allclose(hu_to_density(values), hu_to_density(ref))
+
+    mu_arr = np.array([0, 1], dtype=dtype)
+    np.testing.assert_allclose(
+        attenuation_to_density(mu_arr, 140.0),
+        attenuation_to_density([0.0, 1.0], 140.0),
+    )

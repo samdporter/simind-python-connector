@@ -5,16 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-import cil
-from cil.optimisation.functions import (
-    KullbackLeibler,
-    OperatorCompositionFunction,
-    SAGFunction,
-    SumFunction,
-    SVRGFunction,
-)
-from cil.optimisation.utilities.callbacks import Callback
-
 
 class _LinearModelOperator:
     """CIL view of a linear SIRF acquisition model.
@@ -73,6 +63,7 @@ def build_subset_objectives(
         # reproduce, so the view indices would not match the subsets.
         raise ValueError(f"mode must be 'staggered' or 'sequential', got {mode!r}")
     import sirf.STIR as sirf
+    from cil.optimisation.functions import KullbackLeibler, OperatorCompositionFunction
     from sirf.contrib.partitioner import partitioner
 
     sirf.AcquisitionData.set_storage_scheme("memory")
@@ -104,8 +95,12 @@ def build_subset_objectives(
     return SubsetObjectives(functions, data, view_indices, linear_models)
 
 
-def set_subset_additive(objectives: SubsetObjectives, full_additive: Any) -> None:
-    """Give every subset objective the matching views of full_additive.
+def set_subset_additive(
+    objectives: SubsetObjectives,
+    full_additive: Any,
+    eta_floor: float = 1e-5,
+) -> None:
+    """Give every subset objective the matching views of max(full_additive, eta_floor).
 
     KullbackLeibler copies eta when it is created, so each subset gets a new
     KullbackLeibler instead of an edited one. Selects process-wide SIRF memory
@@ -113,13 +108,15 @@ def set_subset_additive(objectives: SubsetObjectives, full_additive: Any) -> Non
     leaves memory storage selected and does not modify the caller's object.
     """
     import sirf.STIR as sirf
+    from cil.optimisation.functions import KullbackLeibler
 
     sirf.AcquisitionData.set_storage_scheme("memory")
     full_additive = full_additive.clone()
     for function, b, views in zip(
         objectives.functions, objectives.data, objectives.view_indices
     ):
-        function.function = KullbackLeibler(b=b, eta=full_additive.get_subset(views))
+        eta = full_additive.get_subset(views).maximum(eta_floor)
+        function.function = KullbackLeibler(b=b, eta=eta)
 
 
 def refresh_stochastic_state(f: Any, x: Any) -> None:
@@ -129,6 +126,9 @@ def refresh_stochastic_state(f: Any, x: Any) -> None:
     per subset, all computed with the old additive term. SVRG and SAG are
     SumFunction subclasses, so they are checked first.
     """
+    import cil
+    from cil.optimisation.functions import SAGFunction, SumFunction, SVRGFunction
+
     if isinstance(f, SVRGFunction):
         # Private CIL method: there is no public way to retake the snapshot.
         refresh = getattr(f, "_update_full_gradient_and_return", None)
@@ -151,7 +151,7 @@ def refresh_stochastic_state(f: Any, x: Any) -> None:
             refresh_stochastic_state(function, x)
 
 
-class CorrectionCallback(Callback):
+class CorrectionCallback:
     """Refresh the additive term on the updater's schedule during Algorithm.run().
 
     Installed CIL calls back at iteration 0 after initial objective evaluation,
@@ -166,7 +166,7 @@ class CorrectionCallback(Callback):
         objectives: SubsetObjectives,
         on_update: Optional[Callable[[Any, Any], None]] = None,
     ) -> None:
-        super().__init__(verbose=0)
+        self.verbose = 0
         self.updater = updater
         self.objectives = objectives
         self.on_update = on_update
@@ -174,12 +174,20 @@ class CorrectionCallback(Callback):
     def prime(self, image: Any) -> None:
         """Start from an estimate at image, before Algorithm.run()."""
         self.updater.update_now(0, image)
-        set_subset_additive(self.objectives, self.updater.current)
+        set_subset_additive(
+            self.objectives,
+            self.updater.current,
+            eta_floor=getattr(self.updater, "floor", 1e-5),
+        )
 
     def __call__(self, algorithm: Any) -> None:
         if not self.updater.maybe_update(algorithm.iteration, algorithm.solution):
             return
-        set_subset_additive(self.objectives, self.updater.current)
+        set_subset_additive(
+            self.objectives,
+            self.updater.current,
+            eta_floor=getattr(self.updater, "floor", 1e-5),
+        )
         refresh_stochastic_state(algorithm.f, algorithm.solution)
         if self.on_update is not None:
             self.on_update(algorithm, self.updater)

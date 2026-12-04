@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Callable, Optional, Protocol
 
 import numpy as np
@@ -43,6 +44,8 @@ class ScatterCorrection:
         measured: Any = None,
         smooth_across_views: bool = False,
     ) -> None:
+        if smoothing_fwhm_bins is not None:
+            _validate_fwhm_bins(smoothing_fwhm_bins, "smoothing_fwhm_bins")
         self.projector = projector
         self.background = background
         self.window = window
@@ -109,9 +112,22 @@ class ScatterCorrection:
             out=np.zeros(scatter_array.shape, dtype=np.float64),
             where=total_array > 0,
         )
+        scaled = np.multiply(
+            measured_array,
+            fraction,
+            out=np.zeros(scatter_array.shape, dtype=np.float64),
+            where=total_array > 0,
+        )
         out = scatter.clone()
-        out.fill((measured_array * fraction).astype(np.float32))
+        out.fill(scaled.astype(np.float32))
         return out
+
+
+def _validate_fwhm_bins(fwhm_bins: float, name: str = "fwhm_bins") -> float:
+    value = float(fwhm_bins)
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"{name} must be finite and > 0, got {fwhm_bins}")
+    return value
 
 
 def _smooth_array(
@@ -125,11 +141,17 @@ def _smooth_array(
     """
     from scipy.ndimage import gaussian_filter
 
+    fwhm = _validate_fwhm_bins(fwhm_bins)
     values = np.asarray(array, dtype=np.float64)
+    if values.ndim < 3:
+        raise ValueError(
+            "projection array must have at least 3 dimensions, "
+            f"got shape {values.shape}"
+        )
     sigma = [0.0] * values.ndim
     mode = ["reflect"] * values.ndim
     # Projection arrays end in (axial, view, bin); SIRF may add a TOF axis first.
-    sigma[-3] = sigma[-1] = fwhm_bins / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+    sigma[-3] = sigma[-1] = fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
     if across_views:
         sigma[-2] = sigma[-1]
         mode[-2] = "wrap"

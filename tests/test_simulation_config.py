@@ -1,7 +1,9 @@
+import copy
 import math
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -546,3 +548,164 @@ def test_yaml_canonical_data_file_entries_are_preserved(tmp_path):
 def test_yaml_boolean_scoring_routine_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="Index 84"):
         SimulationConfig(_write_yaml(tmp_path, "other_parameters:\n  84: true\n"))
+
+
+def test_save_file_preserves_more_than_120_basic_values(tmp_path):
+    config = SimulationConfig(get("AnyScan.yaml"))
+    config.data.extend([0.0] * 19 + [121.0, 122.0])
+
+    smc_path = config.save_file(tmp_path / "extended.smc")
+    lines = smc_path.read_text().splitlines()
+    assert lines[2] == "   122  # Basic Change data"
+
+    restored = SimulationConfig(smc_path)
+    assert len(restored.data) == 122
+    assert restored.data[120] == pytest.approx(121.0)
+    assert restored.data[121] == pytest.approx(122.0)
+
+
+def test_format_smc_basic_value_zeros_and_rounding():
+    fmt = SimulationConfig._format_smc_basic_value
+    assert fmt("0", 1) == " 0.00000E+00"
+    assert fmt("0.0", 1) == " 0.00000E+00"
+    assert fmt(99.9999, 1) == " 0.10000E+03"
+    assert fmt(123459.0, 1) == " 0.12346E+06"
+
+
+def test_multiline_comment_is_collapsed_across_set_yaml_and_save(tmp_path):
+    config = SimulationConfig(get("AnyScan.yaml"))
+    config.set_comment("first\nsecond\r\nthird")
+    assert config.get_comment() == "first second third"
+
+    yaml_config = SimulationConfig(
+        _write_yaml(tmp_path, "metadata:\n  comment: |\n    line one\n    line two\n")
+    )
+    assert yaml_config.get_comment() == "line one line two "
+
+    yaml_config.comment = "raw\nmultiline"
+    restored = SimulationConfig(yaml_config.save_file(tmp_path / "comment.smc"))
+    assert restored.get_comment() == "raw multiline"
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (True, True),
+        (False, False),
+        (np.bool_(True), True),
+        (np.bool_(False), False),
+        ("T", True),
+        ("F", False),
+        ("true", True),
+        ("FALSE", False),
+    ],
+)
+def test_set_flag_and_yaml_parse_flag_truthiness(tmp_path, raw, expected):
+    config = SimulationConfig(get("AnyScan.yaml"))
+    config.set_flag(1, raw)
+    assert config.get_flag(1) is expected
+
+    yaml_text = (
+        "simulation_flags:\n"
+        "  write_results_to_screen:\n"
+        "    index: 1\n"
+        f"    enabled: {raw!r}\n"
+    )
+    if isinstance(raw, np.bool_):
+        yaml_text = (
+            "simulation_flags:\n"
+            "  write_results_to_screen:\n"
+            "    index: 1\n"
+            f"    enabled: {bool(raw)!r}\n"
+        )
+    yaml_config = SimulationConfig(_write_yaml(tmp_path, yaml_text))
+    assert yaml_config.get_flag(1) is expected
+
+
+@pytest.mark.parametrize("bad_flag", ["yes", "1", 1, 0, None])
+def test_set_flag_and_yaml_reject_invalid_flag_values(tmp_path, bad_flag):
+    config = SimulationConfig(get("AnyScan.yaml"))
+    with pytest.raises(ValueError, match="flag"):
+        config.set_flag(1, bad_flag)
+
+    doc = {"other_flags": {"16": bad_flag}}
+    yaml_path = tmp_path / "bad_flag.yaml"
+    yaml_path.write_text(yaml.safe_dump(doc))
+    with pytest.raises(ValueError, match="flag"):
+        SimulationConfig(yaml_path)
+
+
+def test_config_accessors_reject_bool_and_accept_numpy_int_and_reject_bool_84():
+    config = SimulationConfig(get("AnyScan.yaml"))
+
+    for call in (
+        lambda: config.get_value(True),
+        lambda: config.set_value(True, 1.0),
+        lambda: config.get_flag(True),
+        lambda: config.set_flag(True, True),
+        lambda: config.get_data_file(True),
+        lambda: config.set_data_file(True, "x"),
+    ):
+        with pytest.raises(ValueError, match="index"):
+            call()
+
+    config.set_value(np.int64(1), 140.0)
+    assert config.get_value(np.int64(1)) == pytest.approx(140.0)
+    config.set_flag(np.int64(1), True)
+    assert config.get_flag(np.int64(1)) is True
+    config.set_data_file(np.int64(1), "soft.dat")
+    assert config.get_data_file(np.int64(1)) == "soft.dat"
+
+    with pytest.raises(ValueError, match="Index 84"):
+        config.set_value(84, True)
+    with pytest.raises(ValueError, match="Index 84"):
+        config.set_value("scoring_routine", True)
+
+
+def test_import_smc_rejects_negative_count_and_invalid_flag_chars(tmp_path):
+    neg_path = tmp_path / "neg.smc"
+    neg_path.write_text(
+        _fixture_text().replace(
+            "     30  # Simulation flags", "     -1  # Simulation flags"
+        )
+    )
+    with pytest.raises(ValueError, match="non-negative"):
+        SimulationConfig(neg_path)
+
+    bad_flag_path = tmp_path / "bad_flags.smc"
+    bad_flag_path.write_text(
+        _fixture_text().replace(
+            "TFTFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+            "TXFTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        )
+    )
+    with pytest.raises(ValueError, match="simulation flags"):
+        SimulationConfig(bad_flag_path)
+
+
+def test_set_data_file_coerces_pathlike_for_save_and_yaml(tmp_path):
+    config = SimulationConfig(get("AnyScan.yaml"))
+    config.set_data_file(1, Path("custom/phantom.dat"))
+
+    assert config.get_data_file(1) == "custom/phantom.dat"
+    assert isinstance(config.get_data_file(1), str)
+
+    smc_path = config.save_file(tmp_path / "path_file.smc")
+    yaml_path = tmp_path / "path_file.yaml"
+    config.export_yaml(yaml_path)
+
+    assert SimulationConfig(smc_path).get_data_file(1) == "custom/phantom.dat"
+    assert SimulationConfig(yaml_path).get_data_file(1) == "custom/phantom.dat"
+
+
+def test_simulation_config_shallow_copy_does_not_alias_mutable_fields():
+    config = SimulationConfig(get("AnyScan.yaml"))
+    cloned = copy.copy(config)
+
+    cloned.data[0] = 999.0
+    cloned.text_variables[1] = "changed"
+    cloned.data_files[1] = "changed.dat"
+
+    assert config.data[0] != 999.0
+    assert config.text_variables[1] != "changed"
+    assert config.data_files[1] != "changed.dat"

@@ -201,6 +201,41 @@ class TestConversionRules:
         line, context = rule_override.convert("!name of data file := output.a00", {})
         assert line == "!name of data file := custom.b01"
 
+    def test_rules_handle_comments_compact_assign_spaces_and_indices(self):
+        start_rule = StartAngleConversionRule(angle_offset=180.0)
+        assert not start_rule.matches(";start angle := 90.0")
+        assert start_rule.matches("start angle:=90.0")
+        assert start_rule.convert("start angle:=90.0", {})[0] == "start angle := 270.0"
+
+        dur_rule = ImageDurationRule()
+        assert not dur_rule.matches(";image duration (sec) := 60.0")
+        assert dur_rule.matches("image duration:=60.0")
+        assert (
+            dur_rule.convert("image duration:=60.0", {})[0]
+            == "number of time frames := 1\nimage duration (sec) [1] := 60.0"
+        )
+
+        data_rule = DataFileNameRule()
+        assert not data_rule.matches(";!name of data file := output.a00")
+        assert data_rule.matches("!name of data file:=/dir with spaces/my output.a00")
+        assert (
+            data_rule.convert("!name of data file:=/dir with spaces/my output.a00", {})[
+                0
+            ]
+            == "!name of data file := my output.a00"
+        )
+
+        ew_rule = EnergyWindowRule("lower")
+        assert ew_rule.matches(";energy window lower level[2]:=126.16")
+        assert (
+            ew_rule.convert(";energy window lower level[2]:=126.16", {})[0]
+            == "energy window lower level[2] := 126.16"
+        )
+        assert (
+            ew_rule.convert(";energy window lower level:=126.16", {})[0]
+            == "energy window lower level[1] := 126.16"
+        )
+
 
 @pytest.mark.unit
 class TestOrbitFileRule:
@@ -532,6 +567,21 @@ start angle := 0.000000
         # Default output should be .hs
         hs_file = tmp_path / "output.hs"
         assert hs_file.exists()
+
+    def test_convert_file_and_penetrate_accept_pathlib_paths(self, tmp_path):
+        h00_file = self.create_sample_h00_file(tmp_path)
+        hs_file = tmp_path / "from_path.hs"
+        converter = SimindToStirConverter()
+        converter.convert_file(h00_file, hs_file)
+        assert hs_file.exists()
+
+        component = PenetrateOutputType.ALL_INTERACTIONS
+        (tmp_path / f"output.b{component.value:02d}").write_bytes(b"\x00\x00\x00\x00")
+        outputs = converter.create_penetrate_headers_from_template(
+            h00_file, "output", tmp_path
+        )
+        assert component.slug in outputs
+        assert outputs[component.slug].exists()
 
     def test_converted_header_can_be_read_and_edited(self, tmp_path):
         """Converted headers are edited with InterfileHeader."""

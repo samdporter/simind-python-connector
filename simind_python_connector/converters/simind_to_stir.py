@@ -37,6 +37,11 @@ class ConversionConfig:
             ]
 
 
+def _split_key_value(line: str) -> Tuple[str, str]:
+    key, value = line.split(":=", 1)
+    return key.strip(), value.strip()
+
+
 class ConversionRule:
     """Base class for conversion rules."""
 
@@ -134,11 +139,14 @@ class StartAngleConversionRule(ConversionRule):
         self.angle_offset = angle_offset
 
     def matches(self, line: str) -> bool:
-        return "start angle" in line and ":=" in line
+        return (
+            not line.lstrip().startswith(";") and "start angle" in line and ":=" in line
+        )
 
     def convert(self, line: str, context: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         try:
-            angle = float(line.split()[3]) + self.angle_offset
+            _, value = _split_key_value(line)
+            angle = float(value) + self.angle_offset
             return f"start angle := {angle % 360}", context
         except (ValueError, IndexError) as e:
             logging.warning(f"Failed to convert start angle line '{line}': {e}")
@@ -183,12 +191,17 @@ class ImageDurationRule(ConversionRule):
     """Convert image duration to STIR format."""
 
     def matches(self, line: str) -> bool:
-        return "image duration" in line and ":=" in line
+        return (
+            not line.lstrip().startswith(";")
+            and "image duration" in line
+            and ":=" in line
+        )
 
     def convert(self, line: str, context: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         try:
-            parts = line.split()
-            duration = parts[4]
+            _, duration = _split_key_value(line)
+            if not duration:
+                raise ValueError("Empty image duration value")
             return (
                 f"number of time frames := 1\nimage duration (sec) [1] := {duration}",
                 context,
@@ -205,13 +218,23 @@ class EnergyWindowRule(ConversionRule):
         self.window_type = window_type  # "lower" or "upper"
 
     def matches(self, line: str) -> bool:
-        return f";energy window {self.window_type} level" in line
+        return (
+            line.lstrip().startswith(f";energy window {self.window_type} level")
+            and ":=" in line
+        )
 
     def convert(self, line: str, context: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         try:
-            value = line.split()[-1]
-            return f"energy window {self.window_type} level[1] := {value}", context
-        except IndexError as e:
+            key, value = _split_key_value(line)
+            if not value:
+                raise ValueError("Empty energy window value")
+            match = re.search(r"\[\s*(\d+)\s*\]", key)
+            index = match.group(1) if match else "1"
+            return (
+                f"energy window {self.window_type} level[{index}] := {value}",
+                context,
+            )
+        except (IndexError, ValueError) as e:
             logging.warning(f"Failed to convert energy window line '{line}': {e}")
             return line, context
 
@@ -228,7 +251,11 @@ class DataFileNameRule(ConversionRule):
         self.data_dir = data_dir
 
     def matches(self, line: str) -> bool:
-        return "!name of data file" in line
+        return (
+            not line.lstrip().startswith(";")
+            and "!name of data file" in line
+            and ":=" in line
+        )
 
     def convert(self, line: str, context: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         try:
@@ -239,11 +266,14 @@ class DataFileNameRule(ConversionRule):
                 # Use existing filename from the header line. A bare name only
                 # resolves next to the header, so a header written elsewhere
                 # needs the input directory to find its data.
-                file = Path(line.split()[5]).name
+                _, raw_path = _split_key_value(line)
+                if not raw_path:
+                    raise ValueError("Empty data file name")
+                file = Path(raw_path).name
                 if self.data_dir is not None:
                     file = str((self.data_dir / file).resolve())
                 return f"!name of data file := {file}", context
-        except IndexError as e:
+        except (IndexError, ValueError) as e:
             logging.warning(f"Failed to convert data file name line '{line}': {e}")
             return line, context
 
@@ -329,33 +359,38 @@ class SimindToStirConverter:
 
     def convert_file(
         self,
-        input_filename: str,
-        output_filename: Optional[str] = None,
-        data_file: Optional[str] = None,
+        input_filename: str | os.PathLike,
+        output_filename: Optional[str | os.PathLike] = None,
+        data_file: Optional[str | os.PathLike] = None,
     ) -> None:
         """Convert a SIMIND header file to STIR format."""
 
-        if not re.search(r"\.h\d{2}$", input_filename):
+        input_path_str = os.fspath(input_filename)
+        if not re.search(r"\.h\d{2}$", input_path_str):
             raise ValueError("Input file must have a SIMIND .hNN extension")
 
         if output_filename is None:
-            output_filename = re.sub(r"\.h\d{2}$", ".hs", input_filename)
+            output_path_str = re.sub(r"\.h\d{2}$", ".hs", input_path_str)
+        else:
+            output_path_str = os.fspath(output_filename)
+
+        data_file_str = os.fspath(data_file) if data_file is not None else None
 
         # Set input directory for orbit file resolution
-        self.input_file_dir = Path(input_filename).parent
+        self.input_file_dir = Path(input_path_str).parent
 
         # A header written elsewhere must still find the data next to the input.
         data_dir = None
-        if Path(output_filename).resolve().parent != self.input_file_dir.resolve():
+        if Path(output_path_str).resolve().parent != self.input_file_dir.resolve():
             data_dir = self.input_file_dir
 
         # Recreate rules to pick up the new input_file_dir
-        self.rules = self._create_rules(data_file, data_dir)
+        self.rules = self._create_rules(data_file_str, data_dir)
 
         context = {"rotation_direction": None}
 
         try:
-            with self._safe_file_operation(input_filename, output_filename) as (
+            with self._safe_file_operation(input_path_str, output_path_str) as (
                 f_in,
                 f_out,
             ):
@@ -372,20 +407,23 @@ class SimindToStirConverter:
                         f_out.write(line)
 
             self.logger.info(
-                f"Successfully converted {input_filename} to {output_filename}"
+                f"Successfully converted {input_path_str} to {output_path_str}"
             )
-            if data_file:
-                self.logger.info(f"Used data file override: {data_file}")
+            if data_file_str:
+                self.logger.info(f"Used data file override: {data_file_str}")
 
         except Exception as e:
-            self.logger.error(f"Failed to convert {input_filename}: {e}")
+            self.logger.error(f"Failed to convert {input_path_str}: {e}")
             raise
         finally:
             # Reset rules to default after conversion
             self.rules = self._create_rules()
 
     def create_penetrate_headers_from_template(
-        self, h00_file: str, output_prefix: str, output_dir: str
+        self,
+        h00_file: str | os.PathLike,
+        output_prefix: str,
+        output_dir: str | os.PathLike,
     ) -> Dict[str, Path]:
         """
         Create one STIR header per PENETRATE component.
@@ -397,20 +435,21 @@ class SimindToStirConverter:
         Returns:
             Dictionary mapping component slugs to the written header paths.
         """
-        if not re.search(r"\.h\d{2}$", h00_file):
+        h00_path_str = os.fspath(h00_file)
+        if not re.search(r"\.h\d{2}$", h00_path_str):
             raise ValueError("Input file must have a SIMIND .hNN extension")
 
-        output_dir = Path(output_dir)
+        output_dir_path = Path(output_dir)
         outputs: Dict[str, Path] = {}
 
-        template_path = Path(h00_file)
-        for binary_file in sorted(output_dir.glob(f"{output_prefix}.b[0-9][0-9]")):
+        template_path = Path(h00_path_str)
+        for binary_file in sorted(output_dir_path.glob(f"{output_prefix}.b[0-9][0-9]")):
             component_id = int(binary_file.suffix[2:])
-            numbered_header = output_dir / f"{output_prefix}.h{component_id:02d}"
+            numbered_header = output_dir_path / f"{output_prefix}.h{component_id:02d}"
             source_header = (
                 numbered_header if numbered_header.is_file() else template_path
             )
-            component_hs = output_dir / (
+            component_hs = output_dir_path / (
                 f"{output_prefix}_component_{component_id:02d}.hs"
             )
             self.convert_file(str(source_header), str(component_hs))

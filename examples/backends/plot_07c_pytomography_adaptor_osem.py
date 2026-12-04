@@ -84,7 +84,10 @@ print(f"Projection sum: {float(projection_tensor.sum()):.3f}")
 # term; neither reconstruction updates it. No PSF model is used, so both
 # images remain blurred by the collimator.
 total_h00_path = adaptor.get_output_header_path("tot_w1")
-object_meta, proj_meta = pytomo_simind.get_metadata(str(total_h00_path))
+if hasattr(pytomo_simind, "get_metadata"):
+    object_meta, proj_meta = pytomo_simind.get_metadata(str(total_h00_path))
+else:
+    _, object_meta, proj_meta = pytomo_simind.read_simind(str(total_h00_path))
 system_matrix = SPECTSystemMatrix(
     obj2obj_transforms=[
         SPECTAttenuationTransform(

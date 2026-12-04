@@ -1907,7 +1907,7 @@ def test_python_connector_cleanup_protects_fw_window_file(tmp_path: Path):
     )
     connector.add_runtime_switch("FW", "case01_custom")
     keep = tmp_path / "case01_custom.win"
-    stale = tmp_path / "case01_old.win"
+    stale = tmp_path / "case01.win"
     keep.write_text("126.0,154.0,0\n")
     stale.write_text("126.0,154.0,0\n")
     seen = {}
@@ -1923,7 +1923,7 @@ def test_python_connector_cleanup_protects_fw_window_file(tmp_path: Path):
     connector.run()
 
     assert "case01_custom.win" in seen["files"]
-    assert "case01_old.win" not in seen["files"]
+    assert "case01.win" not in seen["files"]
 
 
 def _record_window_projection_run(tmp_path: Path, captured: dict, windows=(1,)):
@@ -2922,7 +2922,9 @@ def test_python_connector_rejects_boolean_scoring_value(
         output_dir=tmp_path,
         output_prefix="case01",
     )
-    connector.add_config_value(84, bad_value)
+    with pytest.raises(ValueError, match="Index 84"):
+        connector.add_config_value(84, bad_value)
+    connector.config.data[83] = bad_value
     source = np.ones((2, 3, 4), dtype=np.float32)
 
     with pytest.raises(ValueError, match="scoring_routine"):
@@ -3616,3 +3618,116 @@ def test_python_connector_warns_only_for_v9_linux_scattwin(
         connector.run()
 
     assert any(issubclass(w.category, RuntimeWarning) for w in recwarn) == warns
+
+
+@pytest.mark.unit
+def test_python_connector_cleanup_preserves_owned_window_on_runtime_fw(tmp_path: Path):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"), output_dir=tmp_path, output_prefix="case01"
+    )
+    connector.set_energy_windows([126.0], [154.0], [0])
+    (tmp_path / "override.win").write_text("126.0,154.0,0\n")
+    connector.executor.run_simulation = lambda *a, **k: None  # type: ignore[assignment]
+    connector._ensure_interfile_headers = lambda: []  # type: ignore[method-assign]
+    connector._load_projection_outputs = lambda headers: {}  # type: ignore[method-assign]
+
+    connector.run(RuntimeOperator(switches={"FW": "override"}))
+
+    assert (tmp_path / "case01.win").is_file()
+    assert (tmp_path / "override.win").is_file()
+
+
+@pytest.mark.unit
+def test_python_connector_cleanup_does_not_collide_with_sibling_prefix(tmp_path: Path):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"), output_dir=tmp_path, output_prefix="scan"
+    )
+    own_stale = [
+        tmp_path / "scan.h00",
+        tmp_path / "scan.hs",
+        tmp_path / "scan_tot_w1.hs",
+        tmp_path / "scan_component_01.hs",
+        tmp_path / "scan.win",
+    ]
+    sibling_files = [
+        tmp_path / "scan_2.win",
+        tmp_path / "scan_2.h00",
+        tmp_path / "scan_2_tot_w1.hs",
+        tmp_path / "scan_2_component_01.hs",
+    ]
+    for path in own_stale + sibling_files:
+        path.write_text("data")
+
+    connector._clear_previous_outputs()
+
+    for path in own_stale:
+        assert not path.exists()
+    for path in sibling_files:
+        assert path.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "voxel_size_mm",
+    [
+        (4.0, float("nan"), 4.0),
+        (4.0, float("inf"), float("inf")),
+        float("nan"),
+        float("inf"),
+        True,
+        (True, 4.0, 4.0),
+    ],
+)
+def test_configure_voxel_phantom_rejects_non_finite_or_bool_voxel_size(
+    tmp_path: Path, voxel_size_mm
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"), output_dir=tmp_path, output_prefix="case01"
+    )
+    source = np.ones((2, 2, 2), dtype=np.float32)
+    with pytest.raises(ValueError, match="voxel_size_mm must be > 0"):
+        connector.configure_voxel_phantom(source, np.zeros_like(source), voxel_size_mm)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"num_projections": 0},
+        {"num_projections": -4},
+        {"num_projections": True},
+        {"bin_size_mm": 0.0, "axial_size_mm": 0.0},
+        {"bin_size_mm": float("nan")},
+        {"axial_size_mm": float("inf")},
+        {"radius_mm": None, "radii_mm": None},
+        {"radius_mm": 0.0},
+        {"radius_mm": float("nan")},
+        {"radius_mm": None, "radii_mm": ()},
+        {"num_projections": 2, "radius_mm": None, "radii_mm": (250.0, float("nan"))},
+        {"num_projections": 2, "radius_mm": None, "radii_mm": (250.0, -10.0)},
+    ],
+)
+def test_configure_acquisition_rejects_invalid_geometry_values(
+    tmp_path: Path, changes: dict
+):
+    connector = SimindPythonConnector(
+        config_source=get("Example.yaml"), output_dir=tmp_path, output_prefix="case01"
+    )
+    with pytest.raises(ValueError):
+        connector.configure_acquisition(_acquisition(**changes))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "bad_projections", [24.5, float("nan"), float("inf"), 0, -4, True]
+)
+def test_python_connector_split_mpi_rejects_non_integer_or_non_positive_projections(
+    tmp_path: Path, bad_projections
+):
+    connector = SimindPythonConnector(
+        config_source=get("Example.yaml"), output_dir=tmp_path, output_prefix="case01"
+    )
+    connector.add_config_value(29, bad_projections)
+    connector.set_mpi(2, split_projections=True)
+    with pytest.raises(ValueError, match="number of projections"):
+        connector.run()

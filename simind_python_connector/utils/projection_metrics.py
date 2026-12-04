@@ -7,6 +7,8 @@ not a reconstruction framework.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from simind_python_connector.core.types import MAX_SOURCE
@@ -41,6 +43,10 @@ def source_weights(source: np.ndarray, quantization_scale: float) -> np.ndarray:
         raise ValueError("source must not be empty")
     if not 0.0 < quantization_scale <= 1.0:
         raise ValueError("quantization_scale must be in (0, 1]")
+    if not np.all(np.isfinite(source)):
+        raise ValueError("source must contain only finite values")
+    if np.any(source < 0.0):
+        raise ValueError("source must not contain negative values")
     maximum = float(source.max())
     if maximum == 0.0:
         return np.zeros(source.shape, dtype=np.int64)
@@ -59,10 +65,10 @@ def source_weight_sum(source: np.ndarray, quantization_scale: float) -> int:
 def zero_history_fraction(source: np.ndarray, quantization_scale: float) -> float:
     """Fraction of the source weight that integer rounding sends to zero."""
     source = np.asarray(source, dtype=float)
+    weights = source_weights(source, quantization_scale)
     total = float(source.sum())
     if total == 0.0:
         return 0.0
-    weights = source_weights(source, quantization_scale)
     return float(source[weights == 0].sum() / total)
 
 
@@ -103,8 +109,8 @@ def tew_scatter_estimate(
     the three windows. That is an approximation, not a measurement.
     """
     widths = (lower_width_kev, photopeak_width_kev, upper_width_kev)
-    if any(width <= 0 for width in widths):
-        raise ValueError(f"window widths must be positive, got {widths}")
+    if any(not (math.isfinite(width) and width > 0) for width in widths):
+        raise ValueError(f"window widths must be positive and finite, got {widths}")
     return np.asarray(lower) * (
         photopeak_width_kev / (2.0 * lower_width_kev)
     ) + np.asarray(upper) * (photopeak_width_kev / (2.0 * upper_width_kev))

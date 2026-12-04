@@ -1458,3 +1458,183 @@ def test_adaptor_accepts_external_orbit_with_an_input_like_basename(
 
     assert outputs == {}
     assert external.read_bytes() == b"external-orbit"
+
+
+def test_native_adaptor_accepts_numpy_integer_and_rejects_numpy_bool_scoring_routine(
+    tmp_path, monkeypatch
+):
+    _patch_stir_backend(monkeypatch)
+    adaptor = _make_adaptor(StirSimindAdaptor, tmp_path, scoring_routine=np.int64(4))
+    assert adaptor.get_scoring_routine() is ScoringRoutine.PENETRATE
+
+    with pytest.raises(ValueError, match="scoring_routine"):
+        _make_adaptor(StirSimindAdaptor, tmp_path, scoring_routine=np.bool_(True))
+
+
+def test_native_adaptor_get_scoring_routine_delegates_to_connector(
+    tmp_path, monkeypatch
+):
+    _patch_stir_backend(monkeypatch)
+    adaptor = _make_adaptor(StirSimindAdaptor, tmp_path)
+    cfg = adaptor.get_config()
+    cfg.data = cfg.data[:83]
+    assert adaptor.get_scoring_routine() is ScoringRoutine.DUMMY
+
+    adaptor = _make_adaptor(StirSimindAdaptor, tmp_path)
+    adaptor.add_config_value(84, 1.5)
+    with pytest.raises(ValueError, match="ScoringRoutine"):
+        adaptor.get_scoring_routine()
+
+
+def test_stir_adaptor_load_output_wraps_proj_data_in_memory(tmp_path, monkeypatch):
+    class _InMemory:
+        def __init__(self, inner):
+            self.inner = inner
+
+    class _DummyProjData:
+        @staticmethod
+        def read_from_file(path: str) -> str:
+            return f"disk:{path}"
+
+    monkeypatch.setattr(
+        stir_mod,
+        "stir",
+        SimpleNamespace(ProjData=_DummyProjData, ProjDataInMemory=_InMemory),
+    )
+    adaptor = _make_adaptor(StirSimindAdaptor, tmp_path)
+    loaded = adaptor._load_output(tmp_path / "case01_tot_w1.hs")
+    assert isinstance(loaded, _InMemory)
+    assert loaded.inner == f"disk:{tmp_path / 'case01_tot_w1.hs'}"
+
+
+def _patch_fake_torch(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _FakeTensor:
+        def __init__(self, array):
+            self._array = np.asarray(array, dtype=np.float32)
+
+        @property
+        def ndim(self):
+            return self._array.ndim
+
+        @property
+        def shape(self):
+            return self._array.shape
+
+        def detach(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def to(self, dtype=None):
+            return self
+
+        def contiguous(self):
+            return self
+
+        def flip(self, dim):
+            return _FakeTensor(np.flip(self._array, axis=dim))
+
+        def permute(self, *dims):
+            return _FakeTensor(np.transpose(self._array, dims))
+
+        def numpy(self):
+            return self._array
+
+    fake_torch = SimpleNamespace(
+        Tensor=_FakeTensor,
+        float32=np.float32,
+        from_numpy=lambda arr: _FakeTensor(arr),
+    )
+    monkeypatch.setattr(pytomography_mod, "torch", fake_torch)
+
+
+@pytest.mark.parametrize(
+    "bad_voxel_size",
+    [float("nan"), float("inf"), 0.0, -1.0, True, np.bool_(True)],
+)
+def test_pytomography_adaptor_rejects_invalid_voxel_size_mm(
+    tmp_path, monkeypatch, bad_voxel_size
+):
+    _patch_fake_torch(monkeypatch)
+    with pytest.raises(ValueError, match="voxel_size_mm must be > 0"):
+        PyTomographySimindAdaptor(
+            config_source=get("AnyScan.yaml"),
+            output_dir=tmp_path,
+            voxel_size_mm=bad_voxel_size,
+        )
+
+
+@pytest.mark.parametrize(
+    ("scoring_routine", "switches"),
+    [
+        (ScoringRoutine.DUMMY, {}),
+        (ScoringRoutine.PENETRATE, {}),
+        (ScoringRoutine.SCATTWIN, {"FW": "customwin"}),
+    ],
+)
+def test_pytomography_adaptor_allows_missing_energy_windows_when_not_needed(
+    tmp_path, monkeypatch, scoring_routine, switches
+):
+    _patch_fake_torch(monkeypatch)
+    adaptor = PyTomographySimindAdaptor(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+        scoring_routine=scoring_routine,
+    )
+    tensor = pytomography_mod.torch.from_numpy(np.ones((2, 3, 4), dtype=np.float32))
+    adaptor.set_source(tensor)
+    adaptor.set_mu_map(tensor)
+    monkeypatch.setattr(
+        adaptor.python_connector, "run", lambda runtime_operator=None, timeout=None: {}
+    )
+
+    outputs = adaptor.run(
+        runtime_operator=RuntimeOperator(switches=switches) if switches else None
+    )
+    assert outputs == {}
+
+
+def test_pytomography_adaptor_dummy_looks_up_prefix_h00(tmp_path, monkeypatch):
+    _patch_fake_torch(monkeypatch)
+    seen = []
+    monkeypatch.setattr(
+        pytomography_mod,
+        "pytomo_simind",
+        SimpleNamespace(
+            get_projections=lambda path: (
+                seen.append(path)
+                or pytomography_mod.torch.from_numpy(
+                    np.ones((2, 4, 3), dtype=np.float32)
+                )
+            )
+        ),
+    )
+    adaptor = PyTomographySimindAdaptor(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+        scoring_routine=ScoringRoutine.DUMMY,
+    )
+    tensor = pytomography_mod.torch.from_numpy(np.ones((2, 3, 4), dtype=np.float32))
+    adaptor.set_source(tensor)
+    adaptor.set_mu_map(tensor)
+    h00 = tmp_path / "case01.h00"
+    h00.write_text("header")
+    result = ProjectionResult(
+        projection=np.ones((2, 3, 4), dtype=np.float32),
+        header_path=tmp_path / "case01.hs",
+        data_path=tmp_path / "case01.a00",
+        metadata={},
+    )
+    monkeypatch.setattr(
+        adaptor.python_connector,
+        "run",
+        lambda runtime_operator=None, timeout=None: {"case01": result},
+    )
+
+    outputs = adaptor.run()
+    assert seen == [str(h00)]
+    assert adaptor.get_output_header_path("case01") == h00.resolve()
+    assert "case01" in outputs
