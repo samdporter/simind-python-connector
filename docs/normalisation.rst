@@ -1,79 +1,80 @@
 Normalising SIMIND Output
 =========================
 
-SIMIND output needs an explicit scale before it can be compared with or
-added to other projection data.
+SIMIND projections represent simulated histories scaled by internal rules and
+require explicit normalisation before comparing with or adding to measured or
+analytic projections.
 
-Photon histories are not counts
--------------------------------
+Photon Histories vs Counts
+--------------------------
 
-The source map holds integer weights: each voxel's value sets how many photon
-histories start there. SIMIND reads the source and density integer maps as
-**signed** 16-bit values, so a voxel value of 32768 or more wraps negative and
-silently corrupts the map. The connector therefore caps both maps at 32767.
+Voxel values in SIMIND source (``.smi``) and density (``.dmi``) maps are
+**signed** 16-bit integers (``int16``); values ≥ 32768 wrap negative and
+corrupt the map, so the connector caps both maps at 32767.
 
-The connector scales the source maximum to the effective budget
-``MAX_SOURCE x quantization_scale`` (= ``32767 x quantization_scale``) with a
-single rounding step, then rounds and clips once:
+When writing the source map, the connector scales the maximum voxel value to
+``32767 * quantization_scale`` and rounds to integer weights:
 
 .. code-block:: python
 
     source_scaled = source / source.max() * (32767 * quantization_scale)
     source_written = np.clip(np.round(source_scaled), 0, 32767)
 
-The default ``quantization_scale`` is ``500 / 32767``, which reproduces the
-legacy 500-weight budget at the full signed-range resolution. An explicit
-``quantization_scale=1.0`` scales the maximum to the whole signed range.
-Explicit values are used exactly as given; the connector does **not**
-auto-migrate scales written for releases whose ``MAX_SOURCE`` was 500. To keep
-an old explicit scale's budget, pass ``old_scale * DEFAULT_QUANTIZATION_SCALE``.
+- ``quantization_scale`` must be in ``(0, 1]``. The default is
+  ``DEFAULT_QUANTIZATION_SCALE = 500 / 32767``; passing ``1.0`` uses the full
+  signed 16-bit dynamic range.
+- A non-zero source map that rounds entirely to zeros raises ``ValueError``. If
+  more than 1% of total source activity falls in voxels that round to zero, the
+  connector logs a warning advising a larger ``quantization_scale``.
+- Increasing ``quantization_scale`` or the runtime switch ``NN`` (an integer
+  ``>= 1``, set via ``photon_multiplier`` on adaptors or
+  ``add_runtime_switch("NN", ...)``) simulates more photon histories and
+  reduces Monte Carlo noise, **without changing the projection count scale**.
+- Multiplying a NumPy source array by a constant leaves ``source_written``
+  unchanged because the array is normalised by ``source.max()``.
 
-Increasing ``quantization_scale`` or ``NN`` runs more histories, improving
-statistics without setting the projection count scale. Multiplying the NumPy
-source by a constant leaves the exported map unchanged because its maximum is
-normalised. Coarse integer rounding can also distort relative voxel weights;
-check region ratios before using a low quantisation budget quantitatively.
+Route 1: Known Activity
+-----------------------
 
-Route 1: the activity is known
-------------------------------
-
-Tell SIMIND the activity. Index 25 holds activity [MBq] times the acquisition
-time per projection [s]:
+When the total activity is known, set SIMIND Index 25 (activity [MBq] ×
+acquisition time per projection [s]):
 
 .. code-block:: python
 
     connector.set_activity(activity_mbq=source.sum(), time_per_projection_s=20.0)
-    outputs = connector.run()  # projections on the scale of that acquisition
+    outputs = connector.run()
 
-``source.sum()`` is the activity only when the source values are in MBq per
-voxel. If the source map holds relative weights, or the activity is already
-written into the source file, pass the activity in MBq directly instead.
+``source.sum()`` equals total activity only when voxel values are in MBq per
+voxel; otherwise pass the known total activity in MBq directly. For a
+:class:`~simind_python_connector.phantoms.VoxelPhantom` (whose ``activity_mbq``
+is in MBq/voxel), ``configure_phantom(..., time_per_projection_s=1.0)`` and
+``set_phantom(..., time_per_projection_s=1.0)`` set Index 25 automatically
+(defaulting to ``1.0`` s).
 
-Route 2: the activity is not known
-----------------------------------
+Route 2: Scaling to a Reference Projection
+------------------------------------------
 
-Scale the output to a projection that is already on the wanted scale, using
-:func:`simind_python_connector.normalisation.scale_to_reference`. Apply the
-factor to every output of the same run.
+When activity is unknown, compute a global scalar factor with
+:func:`simind_python_connector.normalisation.scale_to_reference` and apply it
+to every output from the same run:
 
 .. list-table::
    :header-rows: 1
 
-   * - Situation
+   * - Reference available
      - ``component`` (SIMIND)
      - ``reference``
      - ``mask``
-   * - Analytic projector available (e.g. SIRF/STIR)
-     - geometric primary: PENETRATE ``geom_coll_primary``
-     - linear forward projection of the same (masked) image
-     - optional: forward-projected body mask, thresholded at a fraction of its
-       maximum
-   * - Only measured data available
-     - total: ``tot_wN`` or ``all_interactions``
-     - measured data
+   * - Analytic projector (e.g. SIRF/STIR)
+     - ``geom_coll_primary`` (PENETRATE)
+     - forward projection of the same image
+     - optional (e.g. thresholded forward-projected body mask)
+   * - Measured data only
+     - ``tot_wN`` (SCATTWIN) or ``all_interactions`` (PENETRATE)
+     - measured projection
      - optional
 
-With an analytic projector as the reference:
+With an analytic projector:
 
 .. code-block:: python
 
@@ -84,23 +85,11 @@ With an analytic projector as the reference:
         analytic_projection,
         method="sum",
     )
-    scaled = {key: value.projection * factor for key, value in outputs.items()}
-
-``method="trimmed"`` drops the ``trim_fraction`` most extreme bin ratios at
-each end, which makes it robust against outlier bins. It also keeps only bins
-where the component is non-zero, so with few photon histories, where SIMIND's
-primary is zero in many bins, it drops reference counts but no SIMIND counts
-and scales low: 0.55 of the true scale on a 32³ OSEM iterate at a tenth of the
-default quantization on SIMIND v8, 0.96 at 64 times those histories. Use
-``method="sum"`` at quick history counts (including inside a
-reconstruction loop, see :doc:`reconstruction`) and keep trimmed for
-references with outlier bins at high histories.
+    scaled = {k: v.projection * factor for k, v in outputs.items()}
 
 Against measured data:
 
 .. code-block:: python
-
-    from simind_python_connector.normalisation import scale_to_reference
 
     factor = scale_to_reference(
         outputs["tot_w1"].projection,
@@ -108,71 +97,74 @@ Against measured data:
         method="sum",
         mask=body_mask_projection,
     )
-    scaled = {key: value.projection * factor for key, value in outputs.items()}
+    scaled = {k: v.projection * factor for k, v in outputs.items()}
 
-SCATTWIN ``pri`` excludes phantom scatter but can include septal penetration,
-collimator scatter and detector effects. It is a different physical component
-from PENETRATE ``geom_coll_primary``, even when those extra contributions are
-small. An uncalibrated analytic projection can check geometry and define a
-relative scale; it does not independently establish detector sensitivity.
+- ``method="sum"`` computes ``sum(reference) / sum(component)`` over kept bins.
+- ``method="trimmed"`` additionally keeps only bins where
+  ``component > min_component`` and ``reference > min_reference``, then trims
+  ``trim_fraction`` from each tail of ``reference / component`` before summing.
+  Because filtering to ``component > 0`` drops reference counts in bins where
+  few simulated primaries landed while retaining all reference counts in
+  non-zero bins, ``method="trimmed"`` biases low at low photon counts. Use
+  ``method="sum"`` for low-history runs (including inside reconstruction loops;
+  see :doc:`reconstruction`) and reserve ``method="trimmed"`` for high-history
+  runs with outlier bins.
+
+.. note::
+   SCATTWIN ``pri`` excludes phantom scatter but still includes septal
+   penetration, collimator scatter, and detector effects; it is not identical
+   to PENETRATE ``geom_coll_primary``. An uncalibrated analytic projection
+   defines a relative scale only and does not establish absolute detector
+   sensitivity.
 
 .. _scaling-scatter-to-measured-data:
 
-Scaling a scatter estimate to measured data
--------------------------------------------
+Scaling Scatter to Measured Data
+--------------------------------
 
-Dewaraja et al. scale the SIMIND scatter estimate to the measured projections,
-either pixel by pixel,
+Dewaraja et al. (Med Phys 44(12):6364–6376, 2017) scale the SIMIND scatter
+estimate to measured projections :math:`Y` either pixel-wise,
 
 .. math::
 
-    s_i = G\left[ Y_i \,
+    s_i = G\!\left[ Y_i \,
     \frac{G(S^{\mathrm{SIM}})_i}{G(T^{\mathrm{SIM}})_i} \right],
 
-or with one global factor,
+or with a single global factor,
 
 .. math::
 
-    s_i = b \, s^{\mathrm{SIM}}_i, \qquad b = \frac{\sum_i Y_i}{\sum_i Y^{\mathrm{SIM}}_i},
+    s_i = b \, S^{\mathrm{SIM}}_i, \qquad b = \frac{\sum_i Y_i}{\sum_i Y^{\mathrm{SIM}}_i}.
 
-where :math:`Y` is the measured projection and :math:`Y^{\mathrm{SIM}}` the
-simulated all-interactions projection. The global factor is a normaliser:
+Here :math:`G` is a Gaussian smoothing filter, :math:`S^{\mathrm{SIM}}` is the
+simulated scatter (``all_interactions - geom_coll_primary`` for PENETRATE;
+``sca_wN`` for SCATTWIN), and :math:`T^{\mathrm{SIM}}` (or :math:`Y^{\mathrm{SIM}}`)
+is the matching simulated total (``all_interactions`` or ``tot_wN``). The
+fraction is set to zero where :math:`G(T^{\mathrm{SIM}})_i \le 0`, and signed
+scatter values are not clipped.
+
+Pixel-wise scaling is implemented in :class:`~simind_python_connector.recon.ScatterCorrection`
+(which requires SIRF ``AcquisitionData`` inputs):
 
 .. code-block:: python
 
-    from simind_python_connector.recon import SimindProjector, measured_normaliser
+    from simind_python_connector.recon import (
+        ScatterCorrection, SimindProjector, measured_normaliser,
+    )
 
     projector = SimindProjector(..., normalise=measured_normaliser(measured))
-
-Here :math:`G` is the Gaussian smoothing operator, :math:`S^{\mathrm{SIM}}`
-the simulated scatter component and :math:`T^{\mathrm{SIM}}` the matching
-simulated total: ``all_interactions - geom_coll_primary`` and
-``all_interactions`` with PENETRATE, or ``sca_wN`` and ``tot_wN`` with
-SCATTWIN. The same Gaussian smooths simulated scatter and total before
-division. The measured projection multiplies this fraction, then the result is
-smoothed again. The fraction is zero where the smoothed total is not positive;
-signed scatter is not clipped.
-
-The pixel-wise scaling is done by the correction:
-
-.. code-block:: python
-
-    from simind_python_connector.recon import ScatterCorrection
-
     correction = ScatterCorrection(
         projector, measured=measured, smoothing_fwhm_bins=3.0, smooth_across_views=True
     )
 
-The ``projector`` still needs a normaliser, since ``SimindProjector`` requires
-one; the scale cancels in the pixel-wise ratio. With SCATTWIN, :math:`Y^{\mathrm{SIM}}`
-is the ``tot_wN`` output, so pass ``component="tot_wN"`` to ``measured_normaliser``.
+- ``SimindProjector`` requires a normaliser (or ``activity_mbq``), even though
+  any scalar factor cancels in the pixel-wise ratio. For global scaling instead,
+  keep ``normalise=measured_normaliser(measured)`` on ``SimindProjector``
+  (passing ``component="tot_wN"`` for SCATTWIN) and omit ``measured=...`` on
+  ``ScatterCorrection``.
+- ``smooth_across_views=True`` wraps circularly along the view axis, so it
+  assumes the views span 360°.
 
-Dewaraja Y.K. et al., "Improved quantitative 90Y bremsstrahlung SPECT/CT
-reconstruction with Monte Carlo scatter modeling", Med Phys 44(12):6364-6376,
-2017, doi:10.1002/mp.12597. The authors found the pixel-wise scaling better in
-their simulations.
-
-.. note::
-   In ``example_pages/scatter_normalisation``, pixel-wise scaling gives a
-   scatter sum of 5.695e5 against a true 5.703e5. Total agreement alone does
-   not establish spatial accuracy.
+See :doc:`example_pages/scatter_normalisation` for a worked comparison of
+these normalisation strategies (note that matching total scatter counts alone
+does not guarantee spatial accuracy).

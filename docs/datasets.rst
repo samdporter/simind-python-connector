@@ -6,38 +6,47 @@ Datasets
 Y-90 phantom data
 -----------------
 
-The real-data pages use one measured Y-90 bremsstrahlung study of a phantom and
-the CT series from the same scan. ``fetch_y90_phantom`` from
-``simind_python_connector.datasets`` locates the files.
+The real-data pages use a measured Y-90 bremsstrahlung phantom scan and its
+matching CT series. ``fetch_y90_phantom()`` locates the dataset directory:
 
-The Y-90 data are not redistributed and have no public download. The
-CT-conversion and effective-energy case studies require a local copy. Set
-``SIMIND_CONNECTOR_Y90_DATA`` to the directory containing the files below. The
-DICOM projection recipe can instead use your own DICOM NM file.
+.. code-block:: python
 
-- ``peak.dcm`` — the projection DICOM file;
-- ``peak.hs`` and ``peak.s`` — the measured projections as Interfile;
-- ``umap_zoomed.hv`` and ``umap_zoomed.v`` — the vendor attenuation map,
-  used only as a registration reference and as the reconstruction grid;
-- ``ctac`` — the CT series, as a directory of DICOM slices.
+    from simind_python_connector.datasets import fetch_y90_phantom
+
+    data_dir = fetch_y90_phantom()
+
+Because the Y-90 study has no public download yet, set
+``SIMIND_CONNECTOR_Y90_DATA`` to your local directory containing:
+
+- ``peak.dcm`` — projection DICOM file;
+- ``peak.hs`` and ``peak.s`` — measured projections as Interfile;
+- ``umap_zoomed.hv`` and ``umap_zoomed.v`` — vendor attenuation map (used only
+  as a registration reference and reconstruction grid);
+- ``ctac`` — CT series as a directory of DICOM slices.
+
+``fetch_y90_phantom()`` raises ``RuntimeError`` if ``SIMIND_CONNECTOR_Y90_DATA``
+is unset and ``FileNotFoundError`` if any required file is missing.
+:doc:`example_pages/dicom_recipe` works with your own DICOM NM file;
+:doc:`example_pages/y90_ct_conversion` and
+:doc:`example_pages/y90_effective_energy` require this dataset.
 
 Scanner and acquisition
 -----------------------
 
-- System: Mediso AnyScan SPECT/CT.
-- Collimator: MLEGP.
+- System: Mediso AnyScan SPECT/CT, MLEGP collimator.
 - Energy window: 75–225 keV.
-- 120 views of 40 s over 360 degrees, counter-clockwise, on a non-circular
-  orbit with bed radii mostly near 300 mm.
-- Matrix: 128 x 128 bins at 4.2578 mm.
-- Reconstruction and registration grid: the vendor ``umap_zoomed`` grid of
-  128 voxels at 4.2578 mm. Its recorded photon energy is unknown, so it is
-  never converted to density.
+- Acquisition: 120 views × 40 s over 360°, counter-clockwise, non-circular
+  orbit (radii mostly near 300 mm).
+- Projection matrix: 128 × 128 bins at 4.2578 mm.
+- Reconstruction grid: ``umap_zoomed`` (128 × 128 × 128 voxels at 4.2578 mm).
+  Its effective photon energy is unknown, so use it for registration only, not
+  density conversion.
 
 Truth table
 -----------
 
-The known compartment contents at the scan, with a +-2% activity uncertainty:
+Known compartment contents at scan time (not decay corrected; ±2% uncertainty
+on activity only):
 
 .. list-table::
    :header-rows: 1
@@ -48,15 +57,12 @@ The known compartment contents at the scan, with a +-2% activity uncertainty:
      - Mass (g)
      - Concentration (kBq/g)
    * - Liver
-     - 156.4 (+-2%)
+     - 156.4 (±2%)
      - 1149.49
      - 136.1
    * - Hot sphere
-     - 4.40 (+-2%)
+     - 4.40 (±2%)
      - 8.082
      - 544.4
 
-The total activity is 160.8 MBq and the sphere-to-liver
-activity-concentration ratio is 4.0. The activities are the compartment
-contents at the scan; they are not decay corrected, and the +-2% applies to
-the activity only.
+Total activity is 160.8 MBq, with a sphere-to-liver concentration ratio of 4.0.

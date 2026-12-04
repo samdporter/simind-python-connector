@@ -1,78 +1,63 @@
 # simind-python-connector
 
-Python tools for running SIMIND and using its projections with STIR, SIRF, and
-PyTomography. Python 3.10 or newer is required. SIMIND is licensed separately
-and is not included with this package; this project is independent of the
-SIMIND project and Lund University.
+Python tools for running the SIMIND Monte Carlo SPECT simulator and returning projections as NumPy arrays or native STIR, SIRF, and PyTomography objects (Python >= 3.10). SIMIND is licensed separately and is not included; this project is independent of SIMIND and Lund University.
 
-## Start here
+## Quick Start
 
-The [workflow tutorial](docs/tutorial.rst) walks through a core simulation,
-known-activity NEMA phantom, reconstruction, scatter correction, and
-measured-data calibration; the [example pages](docs/example_pages/index.rst)
-collect the tutorials and figures. The
-[documentation](https://simind-python-connector.readthedocs.io/) covers
-installation, geometry, normalisation and backends.
-
-Install the package and example plotting dependencies:
+Install the package (add `[examples]` for plotting dependencies):
 
 ```bash
-pip install "simind-python-connector[examples]"
+pip install simind-python-connector
 ```
 
-Select a SIMIND executable and its matching data directory. The binary and
-`smc_dir` must come from the same release. Set `SIMIND_BIN` explicitly or put
-`simind` on `PATH`; set `SMC_DIR` when required by your installation.
+Point to your SIMIND v8 binary and its matching `smc_dir` (trailing slash required):
 
 ```bash
 export SIMIND_BIN=/path/to/simind-v8/simind
-export PATH=/path/to/simind-v8:$PATH
 export SMC_DIR=/path/to/simind-v8/smc_dir/
 export SIMIND_VERSION=8
 ```
 
-SIMIND v8 is the supported engine. A constructor's `simind_version` overrides
-`SIMIND_VERSION`; v9 selection is experimental. See
-[installation](docs/installation.rst).
-
-Use the installed connector directly:
+Run a simulation from Python (no STIR, SIRF, or PyTomography required):
 
 ```python
 import numpy as np
 from simind_python_connector import SimindPythonConnector, configs
 
+source = np.zeros((32, 32, 32), dtype=np.float32)  # (z, y, x)
+source[12:20, 12:20, 12:20] = 1.0
+mu_map = np.zeros_like(source)
+mu_map[source > 0] = 0.15  # cm^-1 at photon energy
+
 connector = SimindPythonConnector(
     configs.get("Example.yaml"), "output/basic", "case01", simind_version=8
 )
-source = np.zeros((32, 32, 32), dtype=np.float32)
-source[12:20, 12:20, 12:20] = 1
-connector.configure_voxel_phantom(source, np.zeros_like(source), voxel_size_mm=4)
+connector.configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0)
 connector.set_energy_windows([126], [154], [0])
+connector.add_runtime_switch("FI", "tc99m")
+connector.add_runtime_switch("CC", "ma-lehr")
 connector.add_runtime_switch("NN", 1)
+connector.add_runtime_switch("RR", 12345)
+
 outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)
 ```
 
-The core connector does not require STIR, SIRF, or PyTomography. Install only
-the optional backend your workflow uses; the NEMA examples also need
-phantomgen. See [installation](docs/installation.rst) and the tutorial.
+SIMIND v8 is the supported engine; v9 support is experimental. See the [installation guide](https://simind-python-connector.readthedocs.io/en/latest/installation.html) for environment setup and optional backends, and the [usage guide](https://simind-python-connector.readthedocs.io/en/latest/usage.html) for runtime switches, MPI, phantoms, and adaptors.
 
-## Example map
+## Documentation & Examples
 
-- `examples/getting_started/` and `examples/phantoms/`: core simulations,
-  windows, configurations, scoring, density conversion and phantoms.
-- `examples/backends/`: STIR, SIRF and PyTomography adaptors, plus the DICOM
-  projection recipe in `docs/example_pages/dicom_recipe.rst`.
-- `examples/mc_scatter/` and `examples/cil/`: Monte Carlo scatter and
-  residual correction, including CIL.
-- `examples/real_data/` and `docs/example_pages/y90_*.rst`: restricted Y-90
-  CT conversion and effective attenuation energy, from data that are not
-  redistributed; see [datasets](docs/datasets.rst).
+- [Workflow tutorial](https://simind-python-connector.readthedocs.io/en/latest/tutorial.html): progressive guide from a basic simulation to reconstruction and Monte Carlo scatter correction.
+- [Example gallery](https://simind-python-connector.readthedocs.io/en/latest/example_pages/index.html): downloadable scripts and figures.
+- `examples/getting_started/` and `examples/phantoms/`: core simulations, energy windows, custom configs, SCATTWIN vs. PENETRATE, density conversion, and analytic/library phantoms.
+- `examples/backends/`: STIR, SIRF, and PyTomography adaptors, plus the [DICOM projection recipe](https://simind-python-connector.readthedocs.io/en/latest/example_pages/dicom_recipe.html).
+- `examples/mc_scatter/` and `examples/cil/`: Monte Carlo scatter and residual correction with SIRF OSEM and CIL. The NEMA/IEC examples also require:
 
-Lower `quantization_scale`, fewer projections, or a mostly-zero source map make
-smoke runs faster without changing projection counts. For quantitative output,
-use known activity and acquisition time or normalise against a measured or
-analytic reference. Keep `NN >= 1`.
+  ```bash
+  pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
+  ```
+
+- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy (source data are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html)).
 
 ## License
 

@@ -3,30 +3,37 @@
 Installation
 ============
 
+Requirements:
+
 - Python 3.10+
-- A separate SIMIND installation to run simulations. SIMIND is not distributed
-  with this package or installed by pip.
-- Optional for your workflow: STIR Python, SIRF or PyTomography.
+- A separate SIMIND installation to execute simulations (not bundled or
+  installed by ``pip``)
+- Optional, depending on your workflow: STIR Python, SIRF, PyTomography, CIL, or
+  ``phantomgen``
 
 Install the Python Package
 --------------------------
 
-Install the released package from PyPI:
+Install from PyPI:
 
 .. code-block:: bash
 
     pip install simind-python-connector
 
-Install the examples extra to run the plotting examples:
+Include ``[examples]`` for plotting dependencies (``matplotlib``, ``pooch``), or
+``[recon]`` for ``scipy``:
 
 .. code-block:: bash
 
     pip install "simind-python-connector[examples]"
 
-Development Install
--------------------
+The NEMA/IEC phantom examples also require ``phantomgen``:
 
-For local development from a checkout:
+.. code-block:: bash
+
+    pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
+
+For local development from a git checkout:
 
 .. code-block:: bash
 
@@ -34,54 +41,60 @@ For local development from a checkout:
     cd simind-python-connector
     pip install -e ".[dev,examples]"
 
-SIMIND
-------
-
-This project is independent and is **not affiliated with, endorsed by, or
-maintained by** the SIMIND project or Lund University. SIMIND is **not**
-distributed with this package (or on PyPI) and must be installed separately.
-Use the official SIMIND site and manual:
-
-- https://www.msf.lu.se/en/research/simind-monte-carlo-program
-- https://www.msf.lu.se/en/research/simind-monte-carlo-program/manual
-
-Runtime Environment
+SIMIND Installation
 -------------------
 
-Pair the SIMIND executable with the ``smc_dir`` data from the same release.
-Set ``SIMIND_BIN`` to select the executable explicitly; otherwise the connector
-searches for ``simind`` on ``PATH``. Set ``SMC_DIR`` to that release's data
-directory, with a trailing slash:
+This project is independent of and not affiliated with Lund University or the
+SIMIND project. Download and license SIMIND separately from the official site:
+
+- `SIMIND Monte Carlo Program <https://www.msf.lu.se/en/research/simind-monte-carlo-program>`_
+- `SIMIND Manual <https://www.msf.lu.se/en/research/simind-monte-carlo-program/manual>`_
+
+Runtime Environment and v8/v9 Setup
+-----------------------------------
+
+Pair the SIMIND executable with the ``smc_dir`` data directory from the same
+release:
+
+- ``SIMIND_BIN``: path to the serial ``simind`` executable (otherwise the
+  connector searches for ``simind`` on ``PATH``).
+- ``SIMIND_MPI_BIN``: optional path to ``simind_mpi`` for MPI runs; when unset,
+  the executor looks for ``simind_mpi`` next to ``SIMIND_BIN`` (when it is a
+  path) or on ``PATH``.
+- ``SMC_DIR``: path to that release's ``smc_dir`` data directory. SIMIND
+  requires a **trailing slash** on ``SMC_DIR``.
+- ``SIMIND_VERSION``: ``8`` (default, supported) or ``9`` (experimental). An
+  explicit ``simind_version`` argument on a connector or adaptor overrides this
+  variable.
 
 .. code-block:: bash
 
     export SIMIND_BIN="/path/to/simind-v8/simind"
+    export SIMIND_MPI_BIN="/path/to/simind-v8/simind_mpi"  # optional
     export SMC_DIR="/path/to/simind-v8/smc_dir/"
-    export PATH="/path/to/simind-v8:$PATH"
     export SIMIND_VERSION=8
 
-SIMIND v8 is the supported engine. Set ``SIMIND_VERSION`` to ``8``; an explicit
-``simind_version=8`` on a connector or adaptor overrides the environment.
+``SIMIND_VERSION`` controls voxel-map origin centring, so using the wrong
+version displaces the source and density maps.
 
 .. warning::
 
-   SIMIND v9 is experimental. The v9.0 Linux Intel build can abort or exit
-   normally with silently corrupted SCATTWIN projections. Use SIMIND v8 for
-   supported workflows; see :doc:`simind_validation`.
+   SIMIND v8 is the supported engine. SIMIND v9 is experimental and unvalidated:
+   the v9.0 Linux Intel build can abort or exit normally with silently corrupted
+   SCATTWIN projections (see :doc:`simind_validation`), and v9 voxel-map
+   centring rejects non-default orientations (requires ``DI=0``, Index 32 = 0,
+   and no ``OR`` override).
 
 Repo/Docker Layout
 ------------------
 
-For the repository helper scripts and Docker setup, place SIMIND under
-``./simind``, with ``./simind/simind`` and ``./simind/smc_dir/`` present. Make
-the binary executable if needed:
+For the repository helper scripts and Docker builds, place SIMIND under
+``./simind/simind`` and ``./simind/smc_dir/`` and ensure the binary is
+executable:
 
 .. code-block:: bash
 
     chmod +x ./simind/simind
-
-The container scripts wire these paths inside the containers when
-``./simind/simind`` is present.
 
 Quick Verification
 ------------------
@@ -89,4 +102,4 @@ Quick Verification
 .. code-block:: bash
 
     python -c "import simind_python_connector as s; print(s.__version__)"
-    test -x ./simind/simind && echo "SIMIND found" || echo "SIMIND missing"
+    command -v "${SIMIND_BIN:-simind}" && echo "SIMIND found" || echo "SIMIND missing"

@@ -11,15 +11,38 @@ Top-Level Package
    :undoc-members:
    :show-inheritance:
 
-Core
-----
+Core and Types
+--------------
 
 .. automodule:: simind_python_connector.core.config
    :members:
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: simind_python_connector.core.types
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. automodule:: simind_python_connector.core.executor
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Builders
+--------
+
+.. automodule:: simind_python_connector.builders
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.builders.acquisition_builder
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.builders.image_builder
    :members:
    :undoc-members:
    :show-inheritance:
@@ -100,10 +123,15 @@ Phantoms
 .. automodule:: simind_python_connector.phantoms
    :members:
 
-Datasets
---------
+Datasets and Data
+-----------------
 
 .. automodule:: simind_python_connector.datasets
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.data
    :members:
    :undoc-members:
    :show-inheritance:

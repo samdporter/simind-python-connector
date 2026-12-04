@@ -1,44 +1,80 @@
 Examples
 ========
 
-Download each runnable example from its page. Run scripts from the repository
-root; outputs use ``SIMIND_EXAMPLES_OUTPUT`` or default to ``output``.
+Install the plotting dependencies with:
 
-Figures are from recorded example runs and were not regenerated for these
-pages.
+.. code-block:: bash
 
-Monte Carlo reconstruction examples
------------------------------------
+   pip install "simind-python-connector[examples]"
 
-The five correction tutorials share a 60-view NEMA/IEC simulation with known
-activity, an 8:1 hot-to-background ratio and three paired Poisson realisations.
-Generating the shared expectation takes about an hour with eight MPI processes;
-later tutorials reuse it.
+Examples that run SIMIND also require a separate SIMIND installation; see
+:doc:`/installation`. Download any runnable script from its page and execute it
+directly with ``python <script>.py``. Scripts write outputs under
+``$SIMIND_EXAMPLES_OUTPUT`` (defaulting to ``output/``).
 
-Recovery is the sphere-to-background mean ratio divided by the true ratio. Mask
-edges reduce even the truth image's score, shown in the recovery plots. Error
-bars describe Poisson variation, not Monte Carlo uncertainty.
+Figures come from recorded reference runs.
 
-Install SIRF and phantomgen as described in :doc:`/installation` and
-:doc:`/phantoms`; the CIL examples also require CIL.
+Getting Started
+---------------
 
 .. toctree::
    :maxdepth: 1
 
    basic_simulation
-   multi_window
    custom_configuration
+   multi_window
    scattwin_vs_penetrate
-   density_conversion
+
+Phantoms & CT Conversion
+------------------------
+
+.. toctree::
+   :maxdepth: 1
+
    phantom_library
+   density_conversion
+
+Reconstruction Backends
+-----------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   stir_osem
+   sirf_osem
+   pytomography_osem
+   dicom_recipe
+
+MC Scatter & Residual Correction
+--------------------------------
+
+The five correction tutorials share a 60-view NEMA/IEC simulation with known
+activity, an 8:1 hot-to-background ratio, and three paired Poisson
+realisations. Generating the shared expectation takes roughly an hour with
+eight MPI processes; later tutorials reuse that output.
+
+Recovery is defined as the sphere-to-background mean ratio divided by the true
+ratio. Partial-volume effects at mask edges lower even the truth image's score
+in the recovery plots, and error bars represent Poisson variation rather than
+Monte Carlo uncertainty.
+
+Install SIRF and ``phantomgen`` as described in :doc:`/installation` and
+:doc:`/phantoms`; the CIL tutorials also require CIL.
+
+.. toctree::
+   :maxdepth: 1
+
    mc_scatter_osem
    scatter_normalisation
    residual_correction
    cil_scatter
    cil_rdp_svrg
-   stir_osem
-   sirf_osem
-   pytomography_osem
-   dicom_recipe
+
+Clinical Y-90
+-------------
+
+.. toctree::
+   :maxdepth: 1
+
    y90_ct_conversion
    y90_effective_energy

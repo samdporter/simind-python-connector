@@ -6,47 +6,24 @@ Usage Guide
 Quick Start
 -----------
 
-Use ``SimindPythonConnector`` when you want direct Python control of SIMIND
-inputs/outputs without any reconstruction-package dependency.
-
-The Python package does not bundle SIMIND. Pair the executable and ``smc_dir``
-from the same release. The executor uses ``SIMIND_BIN`` when set and otherwise
-searches ``PATH``; see :doc:`installation`.
-
-SIMIND v8 is the supported engine for this release. Set ``SIMIND_VERSION=8``,
-or pass ``simind_version=8`` to the connector/adaptor constructor. An explicit
-constructor value takes precedence over the environment and the default is 8.
-
-``simind_version=9`` remains available for experimental use, but v9 is
-unvalidated in this release. Its voxel-map compensation requires the default
-source/density orientations (``DI=0``, Index 32 = 0, and no ``OR`` override);
-other map orientations fail before SIMIND starts.
+Use ``SimindPythonConnector`` for direct Python control of SIMIND without any
+reconstruction-package dependency. Pair your SIMIND v8 binary and ``smc_dir``
+first; see :doc:`installation` for environment variables and v8/v9 details.
 
 .. code-block:: python
 
     import numpy as np
-    from simind_python_connector import SimindPythonConnector
-    from simind_python_connector.configs import get
-    from simind_python_connector.core.types import DEFAULT_QUANTIZATION_SCALE
+    from simind_python_connector import SimindPythonConnector, configs
 
-    source = np.zeros((32, 32, 32), dtype=np.float32)  # z, y, x
+    source = np.zeros((32, 32, 32), dtype=np.float32)  # (z, y, x)
     source[12:20, 12:20, 12:20] = 1.0
     mu_map = np.zeros_like(source)
-    mu_map[source > 0] = 0.15
+    mu_map[source > 0] = 0.15  # cm^-1 at photon energy
 
     connector = SimindPythonConnector(
-        config_source=get("Example.yaml"),
-        output_dir="output/basic",
-        output_prefix="case01",
-        quantization_scale=0.05 * DEFAULT_QUANTIZATION_SCALE,
-        simind_version=8,
+        configs.get("Example.yaml"), "output/basic", "case01", simind_version=8
     )
-
-    connector.configure_voxel_phantom(
-        source=source,
-        mu_map=mu_map,
-        voxel_size_mm=4.0,
-    )
+    connector.configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0)
     connector.set_energy_windows([126], [154], [0])
     connector.add_runtime_switch("FI", "tc99m")
     connector.add_runtime_switch("CC", "ma-lehr")
@@ -54,146 +31,225 @@ other map orientations fail before SIMIND starts.
     connector.add_runtime_switch("RR", 12345)
 
     outputs = connector.run()
-    total = outputs["tot_w1"].projection
-    print(total.shape)
+    print(outputs["tot_w1"].projection.shape)
+
+``configs.list()`` lists the bundled scanner presets (``Example.yaml``,
+``AnyScan.yaml``, ``Discovery670.yaml``, ``MLD001_SCAN0.yaml``, and
+``input.smc``); pass any of them to ``configs.get(name)``, or pass a path to
+your own ``.yaml`` or ``.smc`` file.
+
+``connector.run()`` returns ``dict[str, ProjectionResult]`` keyed by output
+component (e.g. ``"tot_w1"``, ``"sca_w1"``, ``"pri_w1"``). Each
+``ProjectionResult`` provides:
+
+- ``.projection``: NumPy array with shape ``(view, axial, bin)``
+- ``.header_path``: ``Path`` to the converted ``.hs`` Interfile header
+- ``.data_path``: ``Path`` to the binary projection file
+- ``.metadata``: ``dict[str, str]`` parsed from the header (includes
+  ``"derived"`` when an order-0 component was computed as ``tot - sca`` or
+  ``tot - pri``)
+
+Phantoms, Geometry, and Activity
+--------------------------------
+
+Voxel phantoms
+~~~~~~~~~~~~~~
+
+``configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0, scoring_routine=None, mu_map_type="attenuation", mu_map_energy_kev=None)``
+writes ``{output_prefix}_src.smi`` and ``{output_prefix}_dns.dmi``:
+
+- ``source`` and ``mu_map`` must be matching 3D ``(z, y, x)`` arrays (not a
+  ``1x1x1`` volume).
+- ``voxel_size_mm`` accepts a scalar or ``(z, y, x)`` with equal ``y`` and
+  ``x`` dimensions (SIMIND requires square in-plane pixels).
+- ``mu_map_type`` selects how ``mu_map`` is interpreted: ``"attenuation"``
+  (:math:`\mathrm{cm}^{-1}` at ``mu_map_energy_kev``, defaulting to
+  ``abs(Index 1)``), ``"density"`` (:math:`\mathrm{g/cm}^3`), or ``"hu"`` (CT
+  Hounsfield units converted via ``hu_to_density_schneider``).
+- ``quantization_scale`` (on the constructor, in ``(0, 1]``) controls integer
+  quantisation of ``source`` up to ``32767 * quantization_scale``. A non-zero
+  source that rounds to all zeros raises ``ValueError``.
+
+Analytic, library, and typed voxel phantoms
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``configure_phantom(phantom, *, time_per_projection_s=1.0, scoring_routine=None)``
+accepts ``AnalyticPhantom``, ``LibraryPhantom``, or ``VoxelPhantom`` objects
+from ``simind_python_connector.phantoms`` (see :doc:`phantoms`). For a
+``VoxelPhantom``, ``time_per_projection_s`` sets Index 25 from
+``sum(activity_mbq) * time_per_projection_s``. The most recent
+``configure_phantom`` or ``configure_voxel_phantom`` call wins.
+
+Acquisition geometry and config indices
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``add_config_value(index, value)`` to set individual SIMIND parameter
+indices directly (for example, ``connector.add_config_value(29, 60)`` for 60
+projections), or ``configure_acquisition(geometry)`` to apply a full
+``ProjectionGeometry``:
+
+.. code-block:: python
+
+    from simind_python_connector.utils.interfile import ProjectionGeometry
+
+    geometry = ProjectionGeometry(
+        num_projections=60,
+        extent_deg=360.0,
+        direction="CCW",
+        start_angle_deg=0.0,
+        radius_mm=200.0,
+        radii_mm=None,
+        num_bins=128,
+        num_axial=128,
+        bin_size_mm=4.42,
+        axial_size_mm=4.42,
+        image_duration_s=1200.0,
+    )
+    connector.configure_acquisition(geometry)
+
+If per-view ``radii_mm`` vary across projections, ``run()`` writes a ``.cor``
+orbit file automatically unless an explicit ``orbit_file`` is supplied in
+``RuntimeOperator``.
+
+Known-activity scaling
+~~~~~~~~~~~~~~~~~~~~~~
+
+``set_activity(activity_mbq, time_per_projection_s=1.0)`` sets SIMIND Index 25
+(``MBq * s`` per projection) so projections come out on that count scale. It
+does not change the number of simulated photon histories; see
+:doc:`normalisation`.
+
+Energy windows and scoring routines
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The Interfile connector supports scoring routines ``DUMMY`` (0), ``SCATTWIN``
+(1), and ``PENETRATE`` (4) in Index 84; ``LIST_MODE`` (2) and
+``FORCED_COLLIMATION`` (3) are rejected because their outputs are not Interfile
+projections.
+
+``set_energy_windows(lower_bounds, upper_bounds, scatter_orders)`` writes a
+SCATTWIN window file (``{output_prefix}.win``) used automatically unless an
+explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` ignore window files
+and use the global thresholds in Indexes 20 (upper) and 21 (lower).
 
 Runtime Control
 ---------------
 
-``output_prefix`` must match ``[a-z0-9][a-z0-9_]*`` and is capped at 47
-characters. The connector checks it at construction and again in ``run()``; the
-executor rejects an invalid prefix before launching SIMIND.
-
-``RuntimeOperator`` carries per-run switches and an optional orbit file. The
-orbit file must point at an existing regular file: a missing path raises
-``FileNotFoundError`` and a directory raises ``ValueError``. Switch values are
-validated when they are set and again by the executor before the command is
-built.
+- ``output_prefix`` must match ``[a-z0-9][a-z0-9_]*`` (no ``-`` or ``.``) and
+  be at most 47 characters so SIMIND does not split arguments or truncate output
+  extensions.
+- ``NN`` must be an integer ``>= 1`` (otherwise SIMIND truncates the run).
+- ``CA`` selects SCATTWIN output files: ``0`` writes ``tot`` only (default),
+  ``1`` writes ``air``, ``tot``, ``sca``, and ``2`` writes ``air``, ``tot``,
+  ``pri``. For order-0 windows with ``CA=1`` or ``CA=2``, the connector derives
+  the missing ``pri_wN`` or ``sca_wN`` component from ``tot_wN - sca_wN`` or
+  ``tot_wN - pri_wN``.
+- ``RuntimeOperator`` passes per-run switch overrides and an optional
+  ``orbit_file`` (which must be an existing regular file):
 
 .. code-block:: python
 
-    from simind_python_connector import RuntimeOperator, SimindPythonConnector
+    from simind_python_connector import RuntimeOperator
 
     outputs = connector.run(
-        RuntimeOperator(switches={"NN": 1, "RR": 12345})
+        RuntimeOperator(switches={"NN": 4, "RR": 12345})
     )
 
-``set_mpi(processes, split_projections=False)`` runs SIMIND under ``mpirun``
-with the ``simind_mpi`` binary; ``processes`` must be an integer >= 1 (Python
-or NumPy integers, never ``bool``). The executor accepts Python and NumPy
-integers, integral reals and ASCII digit strings for the process count and
-raises ``SimulationError`` for anything else before launch. ``NN`` must be an
-integer >= 1.
+Invalid inputs raise ``ValueError`` or ``FileNotFoundError`` before managed
+files are written or previous outputs are cleared; SIMIND execution errors raise
+``SimulationError``.
 
-By default every process simulates all projections and SIMIND sums them.
-Without an ``RR`` switch, ``simind_mpi`` seeds process ``r`` (counting from 0)
-as ``RR = r + 1``, so do not combine replicate output with serial runs that use
-those small ``RR`` values. A fixed ``RR`` would repeat the same histories in
-every process, so ``run()`` refuses it with more than one replicate process.
-``split_projections=True`` (``/MP``) shares the projections out instead; Index
-29 must be a multiple of ``processes``, a fixed ``RR`` is allowed, and
-PENETRATE is refused because ``simind_mpi`` writes only the primary process's
-PENETRATE projections.
+MPI Execution
+-------------
+
+``set_mpi(processes, split_projections=False)`` runs SIMIND under ``mpirun``
+using ``simind_mpi`` (resolved from ``SIMIND_MPI_BIN``, next to
+``SIMIND_BIN``, or on ``PATH``; pass ``None`` to disable MPI). ``processes``
+must be a Python or NumPy integer ``>= 1`` (never ``bool``, floats, or
+strings).
+
+- **Replicate mode (default, ``split_projections=False``):** every process
+  simulates all projections and SIMIND sums the results. When ``RR`` is omitted,
+  ``simind_mpi`` seeds rank ``r`` (from 0) as ``RR = r + 1``; a fixed ``RR`` is
+  rejected for ``processes > 1`` because every rank would repeat identical
+  histories.
+- **Split-projection mode (``split_projections=True``, ``/MP``):** projections
+  are divided across ranks. Index 29 (number of projections) must be a multiple
+  of ``processes``, a fixed ``RR`` is allowed, and ``PENETRATE`` is rejected
+  because ``simind_mpi`` writes only the primary rank's PENETRATE projections.
 
 .. code-block:: python
 
     connector.set_mpi(4)
 
-Input Validation
-----------------
-
-Inputs are checked before managed files are written or previous outputs are
-removed. Invalid values raise ``ValueError``; missing files raise
-``FileNotFoundError``. Failures reported by SIMIND raise ``SimulationError``.
-
-Only the scoring routines DUMMY (0), SCATTWIN (1) and PENETRATE (4) are
-supported by the Interfile connector. LIST_MODE (2) and FORCED_COLLIMATION (3)
-write outputs the connector cannot read, so they are rejected at preflight;
-they remain available through lower-level use of the package.
-
-``set_energy_windows`` writes a SCATTWIN window file. DUMMY and PENETRATE use
-the global energy thresholds in Indexes 20 (upper) and 21 (lower) instead.
-
-A literal 1x1x1 voxel phantom is rejected (SIMIND does not support it), so pad
-the source and mu map to at least two voxels in one dimension. A non-zero
-source that ``quantization_scale`` rounds to all zeros is also rejected;
-increase ``quantization_scale`` so the source survives quantization. An
-all-zero source is accepted unchanged.
-
 Adaptor Workflows
 -----------------
 
-Use adaptors when you want connector-managed SIMIND execution plus native
-objects for a target reconstruction package.
+Use an adaptor when you want native objects for STIR, SIRF, or PyTomography.
+All three adaptors share ``set_source``, ``set_mu_map``, ``set_energy_windows``,
+``add_config_value``, ``add_runtime_switch``, ``set_activity``, ``set_mpi``,
+and component getters:
 
-``get_primary_output()`` returns the window's primary projection: SIMIND's own
-``pri_wN`` when it wrote one, otherwise the derived ``tot_wN - sca_wN`` the
-connector writes for order-0 windows. It raises ``RuntimeError`` before a
-successful run and ``KeyError`` when that window has no primary output.
+- ``get_total_output(window=1)`` -> ``tot_w{window}``
+- ``get_scatter_output(window=1)`` -> ``sca_w{window}``
+- ``get_primary_output(window=1)`` -> ``pri_w{window}``
+- ``get_air_output(window=1)`` -> ``air_w{window}``
 
-STIR adaptor
-~~~~~~~~~~~~
+SCATTWIN runs default to ``CA=0`` (``tot_wN`` only); set ``CA=1`` or ``CA=2``
+when you need ``get_scatter_output`` or ``get_primary_output``.
 
-.. code-block:: python
+STIR and SIRF adaptors
+~~~~~~~~~~~~~~~~~~~~~~
 
-    from simind_python_connector import StirSimindAdaptor
-    from simind_python_connector.configs import get
+``StirSimindAdaptor`` and ``SirfSimindAdaptor`` expose the same interface
+(returning STIR ``ProjData`` or SIRF ``AcquisitionData``). Both also support:
 
-    adaptor = StirSimindAdaptor(
-        config_source=get("Example.yaml"),
-        output_dir="output/stir_adaptor",
-        output_prefix="stir_case01",
-    )
-    adaptor.set_source(stir_source)
-    adaptor.set_mu_map(stir_mu_map)
-    adaptor.set_energy_windows([75], [225], [0])
-    adaptor.add_runtime_switch("FI", "y90_tissue")
-    adaptor.add_runtime_switch("CC", "ma-megp")
-    adaptor.add_runtime_switch("RR", 12345)
-
-    outputs = adaptor.run()
-    stir_total = outputs["tot_w1"]
-
-SIRF adaptor
-~~~~~~~~~~~~
+- ``set_phantom(phantom, *, time_per_projection_s=1.0)`` and
+  ``get_ground_truth(image_template)`` as an alternative to ``set_source`` /
+  ``set_mu_map``.
+- ``set_template(template)`` to configure SIMIND from a backend projection
+  object or ``.hs`` header and return outputs in that exact geometry.
 
 .. code-block:: python
 
-    from simind_python_connector import SirfSimindAdaptor
-    from simind_python_connector.configs import get
+    from simind_python_connector import SirfSimindAdaptor, configs
+    # Swap SirfSimindAdaptor -> StirSimindAdaptor for STIR objects
 
     adaptor = SirfSimindAdaptor(
-        config_source=get("Example.yaml"),
+        config_source=configs.get("Example.yaml"),
         output_dir="output/sirf_adaptor",
         output_prefix="sirf_case01",
     )
     adaptor.set_source(sirf_source)
     adaptor.set_mu_map(sirf_mu_map)
+    adaptor.set_template(template_proj)
     adaptor.set_energy_windows([75], [225], [0])
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
+    adaptor.add_runtime_switch("CA", 2)
     adaptor.add_runtime_switch("RR", 12345)
 
-    outputs = adaptor.run()
-    sirf_total = outputs["tot_w1"]
+    adaptor.run()
+    primary = adaptor.get_primary_output(window=1)
+    scatter = adaptor.get_scatter_output(window=1)
 
 PyTomography adaptor
 ~~~~~~~~~~~~~~~~~~~~
 
-The adaptor returns PyTomography-compatible tensors and output headers.
-Build the system matrix directly with PyTomography APIs.
+``PyTomographySimindAdaptor`` accepts ``(x, y, z)`` ``torch.Tensor`` inputs,
+returns ``(view, bin, axial)`` ``torch.Tensor`` outputs, and exposes
+``get_output_header_path(key)`` (in SIMIND's start-angle convention) for
+``pytomography.io.SPECT.simind.get_metadata``:
 
 .. code-block:: python
 
     import torch
     from pytomography.io.SPECT import simind as pytomo_simind
     from pytomography.projectors.SPECT import SPECTSystemMatrix
-
-    from simind_python_connector import PyTomographySimindAdaptor
-    from simind_python_connector.configs import get
+    from simind_python_connector import PyTomographySimindAdaptor, configs
 
     adaptor = PyTomographySimindAdaptor(
-        config_source=get("Example.yaml"),
+        config_source=configs.get("Example.yaml"),
         output_dir="output/pytomo_adaptor",
         output_prefix="pytomo_case01",
     )
@@ -202,6 +258,7 @@ Build the system matrix directly with PyTomography APIs.
     adaptor.set_energy_windows([75], [225], [0])
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
+    adaptor.add_runtime_switch("CA", 2)
     adaptor.add_runtime_switch("RR", 12345)
     adaptor.run()
 
@@ -219,8 +276,8 @@ Build the system matrix directly with PyTomography APIs.
 Density Conversion
 ------------------
 
-The package includes HU-to-density conversion utilities, including the
-Schneider2000 model.
+Convert CT Hounsfield units directly with ``hu_to_density_schneider`` (or pass
+``mu_map_type="hu"`` to ``configure_voxel_phantom``):
 
 .. code-block:: python
 

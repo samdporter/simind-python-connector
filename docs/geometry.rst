@@ -1,126 +1,157 @@
 Geometry Considerations
 =======================
 
-This page summarizes the geometry conventions used across SIMIND, STIR/SIRF,
-and PyTomography in this package.
+Conventions across SIMIND, STIR/SIRF, and PyTomography
+------------------------------------------------------
 
-At-a-Glance Axis Conventions
-----------------------------
+.. list-table::
+   :header-rows: 1
+   :widths: 26 16 24 14 20
 
-- STIR/SIRF image arrays are handled as ``(z, y, x)``.
-- STIR/SIRF projection arrays are often 4D with a singleton TOF axis:
-  ``(tof, axial, view, bin)``. For these, **view 0** is ``arr[0, :, 0, :]``.
-- Raw Interfile projection loading in ``utils.interfile`` is exposed as
-  ``(view, axial, bin)`` when no singleton TOF axis is present.
-- ``PyTomographySimindAdaptor`` public tensors are ``(x, y, z)`` in object
-  space; SIMIND projections from ``pytomography.io.SPECT.simind`` are
-  ``(theta, r, z)``, which is ``(view, bin, axial)``. The adaptor uses that
-  layout on its fallback path too, transposing the core ``(view, axial, bin)``
-  array and reversing its axial direction.
-- ``PyTomographySimindAdaptor.get_output_header_path`` is a SIMIND header (in
-  SIMIND's start-angle convention) when PyTomography is installed, which is
-  what ``pytomography.io.SPECT.simind.get_metadata`` expects; otherwise it is
-  the converted ``.hs``. Do not give PyTomography the converted ``.hs``
-  headers: their start angle is STIR's, SIMIND's + 180 degrees, and the
-  reconstruction comes out rotated 180 degrees about z. ``get_output_metadata``
-  reads the ``.hs`` and so also reports STIR's start angle.
-- PyTomography DICOM projections (``pytomography.io.SPECT.dicom.get_projections``)
-  are also ``(theta, r, z)``, but the views are sorted by PyTomography's
-  detector angle, ``(gantry angle + 180) mod 360``, and ``z`` runs from the
-  bottom DICOM row upward. For a 360-degree acquisition of ``N`` views,
-  PyTomography view ``k`` is DICOM frame ``(k + N/2) mod N``. STIR/SIRF
-  projections built from the same DICOM (``update_header_from_dicom``) keep
-  the DICOM frame, row and column order: ``arr[0, row, frame, col]``. To
-  display a PyTomography view with the head end up, use
-  ``imshow(proj[k].T, origin="lower")``.
+   * - Component
+     - Image axes
+     - Projection axes
+     - Units
+     - Start angle
+   * - ``SimindPythonConnector``
+     - ``(z, y, x)``
+     - ``(view, axial, bin)`` (raw Interfile via ``simind_python_connector.utils.interfile``)
+     - cm (config), mm (API inputs)
+     - SIMIND convention in ``.h00``; STIR convention in ``.hs``
+   * - ``StirSimindAdaptor`` / ``SirfSimindAdaptor``
+     - ``(z, y, x)``
+     - ``(tof, axial, view, bin)``; view 0 is ``arr[0, :, 0, :]``
+     - mm
+     - ``(SIMIND + 180) mod 360``
+   * - ``PyTomographySimindAdaptor``
+     - ``(x, y, z)``
+     - ``(view, bin, axial)`` (axial reversed)
+     - mm (``voxel_size_mm``)
+     - ``.h00`` (SIMIND) when PyTomography installed, else ``.hs`` (STIR)
 
-Practical Implication
----------------------
+PyTomography ``.h00`` vs ``.hs`` headers
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-When comparing STIR/SIRF and PyTomography outputs:
+When PyTomography is installed, ``PyTomographySimindAdaptor.get_output_header_path``
+returns SIMIND's ``.h00`` header (SIMIND's start-angle convention), which
+``pytomography.io.SPECT.simind.get_metadata`` expects. Without PyTomography, it
+falls back to the converted ``.hs`` header. Never pass converted ``.hs`` headers
+to PyTomography: their start angle is STIR's (``(SIMIND + 180) mod 360``),
+which rotates reconstructions 180° about ``z``. ``get_output_metadata`` reads
+the ``.hs`` header and therefore reports STIR's start angle.
 
-- Use PyTomography projections directly for reconstruction (no extra manual flip).
-- Keep PyTomography object tensors in ``(x, y, z)`` end-to-end
-  (input -> system matrix -> reconstruction).
-- Connector internals convert object tensors to SIMIND image file order
-  ``(z, y, x)`` when writing ``.smi/.dmi`` inputs.
-- PyTomography view 0 and STIR view 0 are generally different physical views;
-  compare by angle, not by index.
+DICOM-to-PyTomography frame and display mapping
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Units
------
+``pytomography.io.SPECT.dicom.get_projections`` returns ``(theta, r, z)``
+with views sorted by PyTomography's detector angle ``(gantry angle + 180) mod 360``
+and ``z`` running from the bottom DICOM row upward. For a 360° scan of ``N``
+views, PyTomography view ``k`` corresponds to DICOM frame ``(k + N/2) mod N``.
+By contrast, STIR/SIRF projections built via
+``STIRSPECTAcquisitionDataBuilder.update_header_from_dicom`` preserve DICOM
+frame, row, and column order (``arr[0, row, frame, col]``).
 
-- SIMIND geometry parameters are configured in **cm**.
-- STIR/SIRF image geometry is typically expressed in **mm**.
-- Connectors handle conversion internally via voxel-size settings (for example,
-  runtime switch ``PX`` is set in cm for SIMIND).
-- STIR/SIRF adaptors read voxel sizes in mm in ``(z, y, x)`` order: SIRF from
-  ``voxel_sizes()``, STIR from the 1-based ``get_grid_spacing()`` coordinate
-  (``[1]`` is z).
+- To display a PyTomography view head-up: ``imshow(proj[k].T, origin="lower")``.
+- View 0 in PyTomography and view 0 in STIR/SIRF are different physical angles;
+  compare projections by angle, not by index.
+- Keep PyTomography object tensors in ``(x, y, z)`` end-to-end (input ->
+  system matrix -> reconstruction) and pass projections straight into
+  reconstruction without manual flips. Connector internals convert ``(x, y, z)``
+  to SIMIND ``(z, y, x)`` (reversing ``z``) when writing ``.smi``/``.dmi`` files.
+
+Units and Voxel Geometry
+------------------------
+
+SIMIND parameters are configured in **cm**, while STIR/SIRF geometries use
+**mm**. Connectors convert voxel sizes internally (for example, runtime switch
+``PX`` is written in cm). STIR/SIRF adaptors read voxel sizes in ``(z, y, x)``
+order—SIRF from ``voxel_sizes()``, STIR from 1-based ``get_grid_spacing()``
+(``[1]`` is ``z``).
+
+- **Axis centring**: SIMIND centres the phantom on the rotation axis, so source
+  and mu-map images must be centred on the axis (as SIRF/STIR SPECT images are).
+- **Voxel shape**: Slice thickness may differ from in-plane pixel size (set via
+  ``TH`` and ``PX``), but in-plane pixels must be square because Index 31 and
+  ``PX`` take a single value. Slices themselves can be non-square: columns
+  (``x``, Index 78/79) and rows (``y``, Index 81/82) are configured independently.
+- **Native input validation**: ``StirSimindAdaptor`` and ``SirfSimindAdaptor``
+  require matching shapes between ``source`` and ``mu_map``, voxel sizes and
+  origins matching within ``1e-3`` mm, and direction matrices matching within
+  ``1e-6``.
+
+Mu-map types and Flag 11
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``mu_map_type`` and ``mu_map_energy_kev`` are passed to
+``SimindPythonConnector.configure_voxel_phantom`` or the adaptor constructors
+(``StirSimindAdaptor``, ``SirfSimindAdaptor``, ``PyTomographySimindAdaptor``):
+
+- ``"attenuation"`` (default): linear attenuation in cm\ :sup:`-1` at
+  ``mu_map_energy_kev`` (defaults to ``abs(Index 1)``).
+- ``"density"``: mass density in g/cm\ :sup:`3`.
+- ``"hu"``: CT Hounsfield units, converted via the Schneider2000 model
+  (``hu_to_density_schneider``).
+
+``configure_voxel_phantom`` converts ``mu_map`` to a non-zero ``.dmi`` density
+map **only when Flag 11 (phantom interactions) is enabled**; when Flag 11 is off,
+it writes an all-zero density map.
 
 Simulating a Measured Acquisition
 ---------------------------------
 
-Give the SIRF or STIR adaptor the measured projection data (or its ``.hs``
-header) and SIMIND runs in exactly that geometry:
+Pass a measured SIRF ``AcquisitionData``, STIR ``ProjData``, or ``.hs`` header
+path to ``set_template()`` on ``SirfSimindAdaptor`` or ``StirSimindAdaptor`` to
+run SIMIND in that exact geometry:
 
 .. code-block:: python
 
-    adaptor.set_template(measured)        # sirf.STIR.AcquisitionData or path
+    adaptor.set_template(measured)
     outputs = adaptor.run()
-    difference = outputs["tot_w1"] - measured   # same geometry
+    difference = outputs["tot_w1"] - measured   # matching geometry
 
-The geometry maps onto SIMIND as follows:
+``set_template()`` maps the template geometry to SIMIND settings via
+``adaptor.python_connector.configure_acquisition(...)``:
 
 .. list-table::
    :header-rows: 1
 
    * - SIMIND setting
-     - Value from the template
+     - Value from template
    * - Index 29
-     - number of projections
+     - Number of projections
    * - Index 30
-     - extent of rotation, positive for CW, negative for CCW
+     - Extent of rotation (positive for CW, negative for CCW)
    * - Index 41
-     - (start angle + 180) mod 360
+     - ``(start angle + 180) mod 360``
    * - Index 12
-     - ``radius_mm / 10`` (cm) for a circular orbit; for a non-circular orbit
-       ``mean(radii_mm) / 10``, and the per-projection radii are written to
-       ``{prefix}_acquisition.cor``, which the orbit file then overrides
+     - ``radius_mm / 10`` (cm) for circular orbits; ``mean(radii_mm) / 10`` for
+       non-circular orbits (per-view radii are written to
+       ``{prefix}_acquisition.cor``, which overrides Index 12)
    * - Index 28
-     - bin size / 10 (cm); bin and axial sizes must be equal
+     - ``bin_size / 10`` (cm); bin and axial sizes must match within ``1e-3`` mm
    * - Index 76, 77
-     - number of bins, number of axial positions
+     - Number of bins, number of axial positions
 
-Without a template, the projection pixel size and matrix (Index 28, 76 and 77)
-come from the configuration. Configuring a phantom never changes them, so set
-them to cover the phantom; ``run()`` warns when the phantom is wider or longer
-than the projection field of view.
+Without a template, projection sampling (Index 28, 76, 77) comes from the base
+config. Configuring a phantom never changes projection sampling, so ensure the
+projection FOV covers the phantom; ``run()`` warns if the phantom exceeds it.
 
-``set_template()`` writes these settings when it is called. Values set with
-``add_config_value()`` afterwards usually win; the adaptor then warns and
-returns the outputs in SIMIND's geometry rather than the template's. The
-exception is Index 12 when the template has non-circular radii: the per-view
-radii are stored and written to the acquisition orbit file, which overrides
-Index 12, and changing Index 12 does not clear them. Editing Index 12 to
-``15.0`` therefore does not turn a non-circular template into a 150 mm circular
-orbit. To switch to a circular orbit, replace the acquisition with a circular
-``configure_acquisition()`` geometry, or replace the template with a circular
-one via ``set_template()``. There is no API to clear a configured acquisition
-outright; replace it as above, or build a new adaptor or connector for a
-different geometry.
+Editing projection settings with ``add_config_value()`` after ``set_template()``
+usually overrides the template, causing ``run()`` to warn and return raw
+converted SIMIND headers instead of template-copied headers. Exception: on a
+non-circular template, the stored ``.cor`` orbit file still overrides Index 12;
+to switch back to a circular orbit, call
+``adaptor.python_connector.configure_acquisition(...)`` with a circular
+``ProjectionGeometry`` or pass a circular template to ``set_template()``.
 
-``ProjectionGeometry.time_per_projection_s`` is the frame time the header
-reports. Nothing sets it automatically: pass it to an explicit
-``set_activity(activity_mbq, time_per_projection_s=...)`` call if you want
-SIMIND Index 25 to use it.
+``ProjectionGeometry.time_per_projection_s`` reflects the header's frame
+duration. Nothing applies it automatically—pass it explicitly to
+``set_activity(activity_mbq, time_per_projection_s=...)`` if you want Index 25
+to use it.
 
-After the run, and only when no tracked projection setting has changed, the
-output geometry is checked against the template before the data are written
-under a copy of the template header. A change to any tracked setting (Index 12,
-28, 29, 30, 41, 76 or 77) returns the raw converted SIMIND headers instead, with
-no copying and no checking, even when the change is an Index 12 edit that the
-stored non-circular orbit makes ineffective:
+When no tracked setting (Index 12, 28, 29, 30, 41, 76, or 77) has changed after
+``set_template()``, ``run()`` checks the produced SIMIND geometry against the
+template before writing outputs under a copy of the template header:
 
 .. list-table::
    :header-rows: 1
@@ -128,34 +159,22 @@ stored non-circular orbit makes ineffective:
    * - Field
      - Tolerance
    * - projections, bins, axial positions, direction
-     - equal
+     - exact match
    * - extent of rotation
-     - 0.5 degrees; up to 360.5 is accepted and clamped to 360 for SIMIND
+     - 0.5° (up to 360.5° accepted and clamped to 360° for SIMIND)
    * - start angle
-     - 0.5 degrees (modulo 360)
+     - 0.5° (modulo 360°)
    * - bin and axial size
-     - 0.001 mm
-   * - radius, or each radius
+     - ``1e-3`` mm
+   * - radius (or each per-view radius)
      - 0.5 mm
 
-SIMIND centres the phantom on the rotation axis, so source and mu-map images
-must be centred on the axis, as SIRF/STIR SPECT reconstruction images are.
-Voxels may have a different slice thickness from their in-plane size; the
-in-plane size must be square, because SIMIND takes a single voxel side (Index 31
-and the ``PX`` switch). The slices themselves do not have to be square: the
-columns (x, Index 78 and 79) and rows (y, Index 81 and 82) of the maps are set
-separately, and a SIMIND test checks that non-square slices give the same
-projections as the same slices padded to square.
+SIMIND v8 vs v9
+---------------
 
-SIMIND v8 is the supported engine and the default. The v9 path is experimental
-and unvalidated: it uses a different transverse origin for image-based source
-and density maps, so the connector adds source shifts to Indexes 17/18 and
-density-map offsets to Indexes 36/37 in the saved run configuration. This
-requires the default orientation (``DI=0``, density Index 32 = 0, and no ``OR``
-switch); other v9 voxel-map orientations are rejected before engine launch.
-Analytic phantoms and v8 voxel maps are unaffected.
-
-Mu-maps can be given as attenuation (``mu_map_type="attenuation"``, cm^-1 at
-``mu_map_energy_kev``, which defaults to ``abs(Index 1)``), density
-(``"density"``, g/cm^3) or CT Hounsfield units (``"hu"``, converted to density
-with the Schneider2000 model of ``hu_to_density_schneider``).
+SIMIND v8 is the supported default. The v9 path (``simind_version=9``) is
+experimental and unvalidated: v9 uses a different transverse origin for voxel
+maps, so the connector adds source shifts to Indexes 17/18 and density offsets
+to Indexes 36/37. This requires the default orientation (``DI=0``, density
+Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
+before launch. Analytic phantoms and v8 voxel maps are unaffected.
