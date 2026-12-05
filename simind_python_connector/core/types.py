@@ -166,9 +166,13 @@ SIMIND_VOXEL_UNIT_CONVERSION = 10  # mm to cm
 # Source- and density-map voxel values are integer photon-history weights, and
 # SIMIND reads them as SIGNED 16-bit integers: 32768 and above wrap negative and
 # silently corrupt the map, so the maximum voxel weight is 32767. Scaling the
-# source maximum to that full range gives the finest integer resolution.
-# DEFAULT_QUANTIZATION_SCALE keeps the legacy 500-weight default budget at that
-# resolution; use NN for more statistics.
+# source maximum to that full range (quantization_scale=1.0) gives the finest
+# int16 dynamic range/precision. DEFAULT_QUANTIZATION_SCALE = 500 / 32767
+# (~0.01526) keeps the legacy 500-weight default budget, so quantization_scale=1.0
+# is ~65.5x the default budget (not 1x). Both quantization_scale and NN scale
+# photon histories linearly, but quantization_scale also increases int16
+# source-map dynamic range/precision: leave NN=1 and raise quantization_scale up
+# to 1.0 first, and only raise NN > 1 once quantization_scale == 1.0.
 MAX_SOURCE = np.iinfo(np.int16).max
 DEFAULT_QUANTIZATION_SCALE = 500 / MAX_SOURCE
 

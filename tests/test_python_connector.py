@@ -3801,3 +3801,70 @@ def test_python_connector_split_mpi_rejects_non_integer_or_non_positive_projecti
     connector.set_mpi(2, split_projections=True)
     with pytest.raises(ValueError, match="number of projections"):
         connector.run()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("quantization_scale", "nn", "use_voxel_phantom", "expected_warning"),
+    [
+        (DEFAULT_QUANTIZATION_SCALE, 2, True, True),
+        (0.5, 4, True, True),
+        (DEFAULT_QUANTIZATION_SCALE, 1, True, False),
+        (1.0, 2, True, False),
+        (DEFAULT_QUANTIZATION_SCALE, 2, False, False),
+    ],
+)
+def test_python_connector_warns_when_nn_above_one_below_unit_quantization_scale(
+    tmp_path: Path,
+    recwarn,
+    quantization_scale: float,
+    nn: int,
+    use_voxel_phantom: bool,
+    expected_warning: bool,
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+        quantization_scale=quantization_scale,
+    )
+    if use_voxel_phantom:
+        source = np.ones((2, 2, 2), dtype=np.float32)
+        connector.configure_voxel_phantom(source, np.zeros_like(source))
+    connector.executor.run_simulation = lambda *a, **k: None  # type: ignore[assignment]
+    connector._ensure_interfile_headers = lambda: []  # type: ignore[method-assign]
+    connector._load_projection_outputs = lambda headers: {}  # type: ignore[method-assign]
+
+    connector.run(RuntimeOperator(switches={"NN": nn}))
+
+    nn_warnings = [
+        w
+        for w in recwarn
+        if issubclass(w.category, UserWarning)
+        and "quantization_scale" in str(w.message)
+    ]
+    assert bool(nn_warnings) is expected_warning
+    if expected_warning:
+        msg = str(nn_warnings[0].message)
+        assert "int16" in msg
+        assert "NN=1" in msg
+
+
+@pytest.mark.unit
+def test_python_connector_warns_for_persistent_nn_switch_with_voxel_phantom(
+    tmp_path: Path,
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+    )
+    source = np.ones((2, 2, 2), dtype=np.float32)
+    connector.configure_voxel_phantom(source, np.zeros_like(source))
+    connector.add_runtime_switch("NN", 3)
+    connector.executor.run_simulation = lambda *a, **k: None  # type: ignore[assignment]
+    connector._ensure_interfile_headers = lambda: []  # type: ignore[method-assign]
+    connector._load_projection_outputs = lambda headers: {}  # type: ignore[method-assign]
+
+    with pytest.warns(UserWarning, match="quantization_scale"):
+        connector.run()

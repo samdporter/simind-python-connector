@@ -233,6 +233,24 @@ class SimindPythonConnector(BaseConnector):
         quantization_scale: float = DEFAULT_QUANTIZATION_SCALE,
         simind_version: Optional[int] = None,
     ) -> None:
+        """Initialize a SIMIND connector.
+
+        Args:
+            config_source: Path to ``.smc``/``.yaml``/``.yml`` or ``SimulationConfig``.
+            output_dir: Directory where SIMIND inputs and outputs are written.
+            output_prefix: Lowercase alphanumeric/underscore file prefix.
+            quantization_scale: Fraction of the signed ``int16`` range
+                ``[0, 32767]`` used to quantize voxel source maps. Defaults to
+                ``500 / 32767`` (~0.01526), so ``quantization_scale=1.0`` is
+                ~65.5x the default photon-history budget (not 1x). Both
+                ``quantization_scale`` and the ``NN`` runtime switch scale
+                photon histories linearly, but ``quantization_scale`` also
+                increases ``int16`` source-map dynamic range/precision: leave
+                ``NN = 1`` and raise ``quantization_scale`` up to ``1.0`` first,
+                and only raise ``NN > 1`` once ``quantization_scale == 1.0``.
+            simind_version: Target SIMIND major version (8 or 9); defaults to
+                the ``SIMIND_VERSION`` environment variable or ``8``.
+        """
         self.logger = logging.getLogger(__name__)
         version_value = (
             os.environ.get("SIMIND_VERSION", "8")
@@ -246,24 +264,25 @@ class SimindPythonConnector(BaseConnector):
         self.output_dir = Path(output_dir).expanduser().resolve()
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.output_prefix = output_prefix
+        scale_error = (
+            "quantization_scale must be in (0, 1]: the source maximum is scaled "
+            f"to {MAX_SOURCE} x quantization_scale before voxel-wise rounding "
+            f"(default {DEFAULT_QUANTIZATION_SCALE:.5f} = 500/{MAX_SOURCE}, so "
+            "1.0 is ~65.5x the default budget). Leave NN=1 and raise "
+            "quantization_scale up to 1.0 first for finer int16 source-map "
+            "dynamic range/precision; only raise NN > 1 once "
+            "quantization_scale == 1.0."
+        )
         try:
             self.quantization_scale = float(quantization_scale)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError(
-                "quantization_scale must be in (0, 1]: the source maximum is "
-                f"scaled to {MAX_SOURCE} x quantization_scale before voxel-wise "
-                "rounding. Use the NN runtime switch for more statistics."
-            ) from exc
+            raise ValueError(scale_error) from exc
         if (
             not math.isfinite(self.quantization_scale)
             or self.quantization_scale <= 0
             or self.quantization_scale > 1
         ):
-            raise ValueError(
-                "quantization_scale must be in (0, 1]: the source maximum is "
-                f"scaled to {MAX_SOURCE} x quantization_scale before voxel-wise "
-                "rounding. Use the NN runtime switch for more statistics."
-            )
+            raise ValueError(scale_error)
 
         self.config = self._initialize_config(config_source)
         self.runtime_switches = RuntimeSwitches()
@@ -372,7 +391,10 @@ class SimindPythonConnector(BaseConnector):
         SIMIND Index 25 holds activity x acquisition time per projection
         (MBq x s); the manual assumes 1 s per projection otherwise. Index 25
         does not change the number of photon histories: the source map's
-        integer values and NN set those.
+        integer weights (controlled by ``quantization_scale``, default
+        ``500 / 32767`` ~0.01526 where ``1.0`` is ~65.5x the default budget)
+        and ``NN`` set those. Leave ``NN = 1`` and raise ``quantization_scale``
+        up to ``1.0`` first before raising ``NN > 1``.
         """
         product = _require_positive_finite(
             "activity_mbq", activity_mbq
@@ -423,6 +445,16 @@ class SimindPythonConnector(BaseConnector):
         configure_acquisition, not from the phantom. The connector reads SPECT
         Interfile output, so this sets Flag 5 (SPECT) and Flag 14 (Interfile
         headers).
+
+        The voxel source array is quantized to signed ``int16`` weights with its
+        maximum mapped to ``32767 * quantization_scale``. Because
+        ``DEFAULT_QUANTIZATION_SCALE = 500 / 32767`` (~0.01526),
+        ``quantization_scale=1.0`` is ~65.5x the default photon-history budget
+        (not 1x). Both ``quantization_scale`` and ``NN`` scale histories
+        linearly, but ``quantization_scale`` also increases ``int16`` source-map
+        dynamic range/precision: leave ``NN = 1`` and raise
+        ``quantization_scale`` up to ``1.0`` first; only raise ``NN > 1`` once
+        ``quantization_scale == 1.0``.
 
         Args:
             source: Activity distribution in array order (z, y, x).
@@ -561,7 +593,7 @@ class SimindPythonConnector(BaseConnector):
                 self.logger.warning(
                     "%.1f%% of the source activity is in voxels below the integer "
                     "resolution and gets no photon histories; increase "
-                    "quantization_scale (maximum 1.0) to keep it",
+                    "quantization_scale up to 1.0 (before raising NN > 1) to keep it",
                     100 * zero_history_fraction,
                 )
 
@@ -892,7 +924,15 @@ class SimindPythonConnector(BaseConnector):
         *,
         timeout: Optional[float] = None,
     ) -> dict[str, ProjectionResult]:
-        """Run SIMIND and return projection outputs as NumPy arrays."""
+        """Run SIMIND and return projection outputs as NumPy arrays.
+
+        For voxel source maps, emits a ``UserWarning`` when the ``NN`` runtime
+        switch is ``> 1`` while ``quantization_scale < 1.0`` (default
+        ``500 / 32767`` ~0.01526, so ``1.0`` is ~65.5x the default budget):
+        raising ``quantization_scale`` up to ``1.0`` scales histories linearly
+        with finer ``int16`` dynamic range/precision, so ``NN`` should remain
+        ``1`` until ``quantization_scale == 1.0``.
+        """
         self._outputs = None
         self._orbit_source_paths = ()
 
@@ -907,6 +947,24 @@ class SimindPythonConnector(BaseConnector):
         # staging an orbit, saving the config or clearing stale outputs. An
         # existing default-named scattwin.win is never selected implicitly.
         window_file = self._resolve_window_file(routine, run_switches_holder)
+
+        nn = run_switches_holder.switches.get("NN")
+        if (
+            self._phantom_mode == "voxel"
+            and nn is not None
+            and nn > 1
+            and self.quantization_scale < 1.0
+        ):
+            warnings.warn(
+                f"NN={nn} is set with quantization_scale={self.quantization_scale:.5g} "
+                f"< 1.0 (default {DEFAULT_QUANTIZATION_SCALE:.5f} = 500/{MAX_SOURCE}, "
+                "so 1.0 is ~65.5x the default budget). Both scale photon histories "
+                "linearly, but raising quantization_scale up to 1.0 gives finer "
+                "int16 source-map dynamic range/precision; leave NN=1 until "
+                "quantization_scale == 1.0.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         if (
             routine is ScoringRoutine.SCATTWIN
