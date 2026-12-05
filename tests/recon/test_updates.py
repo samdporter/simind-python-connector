@@ -115,6 +115,7 @@ def test_updater_records_history():
     assert record.scale == 10.0
     assert record.additive_sum == pytest.approx(3.5)  # sum of max(D, 0.5)
     assert record.additive_min == pytest.approx(-3.0)  # min of unfloored D
+    assert record.clipped_fraction == pytest.approx(1.0 / 3.0)
     assert record.seconds >= 0.0
 
 

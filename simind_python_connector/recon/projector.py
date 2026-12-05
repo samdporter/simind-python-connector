@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from simind_python_connector.normalisation import scale_to_reference
+from simind_python_connector.utils import get_array
 
 
 #: STIR's SPECTUB mirrors x relative to the attenuation image (UCL/STIR#452).
@@ -54,6 +55,7 @@ class SimindProjector:
         time_per_projection_s: float = 1.0,
         mask: Any = None,
         seed: Optional[int] = None,
+        before_run: Optional[Callable[[Any, int], None]] = None,
     ) -> None:
         if (normalise is None) == (activity_mbq is None):
             raise ValueError(
@@ -68,6 +70,7 @@ class SimindProjector:
         self.time_per_projection_s = time_per_projection_s
         self.mask = mask
         self.seed = seed
+        self.before_run = before_run
         self.last_scale: Optional[float] = None
         self.last_outputs: Optional[dict[str, Any]] = None
         self._calls = 0
@@ -86,6 +89,8 @@ class SimindProjector:
             self.adaptor.add_runtime_switch("RR", self.seed + self._calls)
         if self.activity_mbq is not None:
             self.adaptor.set_activity(self.activity_mbq(x), self.time_per_projection_s)
+        if self.before_run is not None:
+            self.before_run(self.adaptor, self._calls)
         outputs = self.adaptor.run()
         scale = 1.0 if self.normalise is None else float(self.normalise(outputs, x))
         self._calls += 1
@@ -95,7 +100,10 @@ class SimindProjector:
 
 
 def _as_array(value: Any) -> Any:
-    return value.as_array() if hasattr(value, "as_array") else value
+    try:
+        return get_array(value)
+    except AttributeError:
+        return value
 
 
 def reference_normaliser(

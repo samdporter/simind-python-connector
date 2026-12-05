@@ -37,6 +37,7 @@ class UpdateRecord:
     additive_sum: float  # sum of the floored term in use
     additive_min: float  # minimum of the unfloored D_k
     seconds: float
+    clipped_fraction: float = 0.0  # fraction of D_k bins below floor
 
 
 class AdditiveUpdater:
@@ -74,13 +75,16 @@ class AdditiveUpdater:
         else:
             self.raw = self.raw * (1.0 - self.damping) + estimate * self.damping
         self.current = self.raw.maximum(self.floor)
+        raw_arr = self.raw.as_array()
+        clipped = float((raw_arr < self.floor).mean()) if raw_arr.size else 0.0
         self.history.append(
             UpdateRecord(
                 iteration=iteration,
                 scale=getattr(self.correction, "last_scale", None),
                 additive_sum=float(self.current.sum()),
-                additive_min=float(self.raw.as_array().min()),
+                additive_min=float(raw_arr.min()),
                 seconds=time.perf_counter() - start,
+                clipped_fraction=clipped,
             )
         )
 

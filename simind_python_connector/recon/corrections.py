@@ -168,6 +168,18 @@ def _smooth_array(
     return smoothed.astype(np.float32)
 
 
+def smooth_projection_array(
+    array: Any, fwhm_bins: float, across_views: bool = False
+) -> np.ndarray:
+    """Gaussian-smooth a projection array along its axial and bin axes.
+
+    Preserves the total count when the sum is non-cancelling; signed near-zero
+    fields are left unrescaled. With ``across_views=True``, also smooths along
+    the view axis with circular wrapping.
+    """
+    return _smooth_array(array, fwhm_bins, across_views=across_views)
+
+
 def _smooth_views(data: Any, fwhm_bins: float, across_views: bool = False) -> Any:
     """Gaussian-smooth each view along its axial and bin axes, keeping the total.
 
@@ -195,11 +207,19 @@ class ResidualCorrection:
         fast_model: Any,
         base_additive: Any,
         mask: Any = None,
+        smoothing_fwhm_bins: Optional[float] = None,
+        smooth_across_views: bool = False,
     ) -> None:
         self.accurate = accurate
         self.fast_model = fast_model
         self.base_additive = base_additive
         self.mask = mask
+        self.smoothing_fwhm_bins = (
+            None
+            if smoothing_fwhm_bins is None
+            else _validate_fwhm_bins(smoothing_fwhm_bins)
+        )
+        self.smooth_across_views = smooth_across_views
         self.last_accurate: Any = None
 
     @property
@@ -211,4 +231,9 @@ class ResidualCorrection:
         if self.mask is not None:
             x = x * self.mask
         self.last_accurate = self.accurate(x)
-        return self.base_additive + (self.last_accurate - self.fast_model.direct(x))
+        residual = self.base_additive + (self.last_accurate - self.fast_model.direct(x))
+        if self.smoothing_fwhm_bins is not None:
+            residual = _smooth_views(
+                residual, self.smoothing_fwhm_bins, self.smooth_across_views
+            )
+        return residual

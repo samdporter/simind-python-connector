@@ -7,9 +7,14 @@ from typing import Any
 
 import numpy as np
 
+from simind_python_connector.utils import get_array
+
 
 def _array(data: Any) -> np.ndarray:
-    values = data.as_array() if hasattr(data, "as_array") else data
+    try:
+        values = get_array(data)
+    except AttributeError:
+        values = data
     return np.asarray(values, dtype=np.float64)
 
 

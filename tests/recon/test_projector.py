@@ -154,6 +154,35 @@ def test_reference_normaliser_defaults_to_the_ratio_of_sums():
     assert normalise(outputs, FakeData(np.ones((1, 2, 2)))) == pytest.approx(3.0)
 
 
+def test_projector_before_run_hook_runs_before_each_simind_call():
+    adaptor = FakeAdaptor({"tot_w1": FakeData(np.ones((1, 2, 2)))})
+    seen = []
+
+    def before_run(ad, call_idx):
+        seen.append((ad is adaptor, call_idx))
+        ad.add_runtime_switch("NN", 1 + call_idx)
+
+    projector = SimindProjector(
+        adaptor,
+        "template",
+        "mu",
+        normalise=lambda outputs, image: 1.0,
+        before_run=before_run,
+    )
+    img = FakeData(np.ones((1, 2, 2)))
+    projector.project(img)
+    projector.project(img)
+
+    assert seen == [(True, 0), (True, 1)]
+    nn_calls = [c for c in adaptor.calls if c[0] in ("add_runtime_switch", "run")]
+    assert nn_calls == [
+        ("add_runtime_switch", "NN", 1),
+        ("run",),
+        ("add_runtime_switch", "NN", 2),
+        ("run",),
+    ]
+
+
 def test_measured_normaliser_scales_the_simind_total_to_the_measured_data(monkeypatch):
     captured = {}
 

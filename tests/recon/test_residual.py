@@ -75,3 +75,36 @@ def test_simind_component_returns_one_scaled_output():
 
     np.testing.assert_allclose(result.as_array(), 15.0)
     assert component.last_scale == 3.0
+
+
+def test_residual_correction_optional_smoothing():
+    from simind_python_connector.recon import smooth_projection_array
+
+    spike = np.zeros((5, 3, 5), dtype=np.float32)
+    spike[2, 1, 2] = 10.0
+
+    class _ZeroModel:
+        def direct(self, image):
+            return FakeData(np.zeros_like(spike))
+
+    corr = ResidualCorrection(
+        lambda x: FakeData(spike),
+        _ZeroModel(),
+        FakeData(np.ones_like(spike)),
+        smoothing_fwhm_bins=2.0,
+    )
+    est = corr.estimate(FakeData(np.ones_like(spike))).as_array()
+    assert est.sum() == pytest.approx(spike.sum() + spike.size, rel=1e-4)
+    assert est[2, 1, 2] < 11.0  # peak was smoothed
+
+    smoothed = smooth_projection_array(spike, fwhm_bins=2.0)
+    assert smoothed.sum() == pytest.approx(10.0, rel=1e-4)
+    assert smoothed[2, 1, 2] < 10.0
+
+    with pytest.raises(ValueError, match="fwhm_bins must be finite and > 0"):
+        ResidualCorrection(
+            lambda x: FakeData(spike),
+            _ZeroModel(),
+            FakeData(np.zeros_like(spike)),
+            smoothing_fwhm_bins=0.0,
+        )

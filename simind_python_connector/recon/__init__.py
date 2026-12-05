@@ -9,6 +9,7 @@ from simind_python_connector.recon.corrections import (
     CorrectionModel,
     ResidualCorrection,
     ScatterCorrection,
+    smooth_projection_array,
 )
 from simind_python_connector.recon.diagnostics import (
     effective_objective,
@@ -43,5 +44,6 @@ __all__ = [
     "measured_normaliser",
     "poisson_nll",
     "reference_normaliser",
+    "smooth_projection_array",
     "spectub_attenuation_array",
 ]

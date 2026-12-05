@@ -84,3 +84,19 @@ def test_effective_objective_rejects_non_positive_or_non_finite_floor(floor):
     )
     with pytest.raises(ValueError, match="floor must be > 0"):
         effective_objective(FakeData([[[1.0]]]), correction, floor=floor)
+
+
+def test_poisson_nll_accepts_objects_unwrapped_by_get_array(monkeypatch):
+    import simind_python_connector.recon.diagnostics as diag_mod
+
+    class _StirLikeProjData:
+        def __init__(self, arr):
+            self._arr = np.asarray(arr, dtype=np.float32)
+
+    monkeypatch.setattr(
+        diag_mod,
+        "get_array",
+        lambda x: x._arr if isinstance(x, _StirLikeProjData) else np.asarray(x),
+    )
+    nll = poisson_nll(_StirLikeProjData([2.0]), _StirLikeProjData([2.0]))
+    assert nll == pytest.approx(2.0 - 2.0 * math.log(2.0))
