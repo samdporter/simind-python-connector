@@ -248,3 +248,59 @@ def test_rdp_prior_strength_is_split_evenly_over_the_subsets(sirf_scene):
         subsets.append(prior.get_value(x))
 
     assert sum(subsets) == pytest.approx(full.get_value(x), rel=1e-5)
+
+
+def test_callback_refreshes_block_function_during_spdhg(sirf_scene):
+    from cil.optimisation.algorithms import SPDHG
+    from cil.optimisation.functions import BlockFunction, IndicatorBox
+    from cil.optimisation.operators import BlockOperator
+
+    from simind_python_connector.recon.cil import CorrectionCallback
+    from simind_python_connector.recon.updates import AdditiveUpdater, UpdateSchedule
+
+    measured, image, _ = sirf_scene
+    objectives = _objectives(sirf_scene, 3)
+    operator = BlockOperator(*objectives.linear_models)
+    assert operator.is_linear() is True
+    f_block = BlockFunction(*[fn.function for fn in objectives.functions])
+
+    fixed = measured * 0.1 + 0.5
+    correction = FixedCorrection(fixed)
+    updater = AdditiveUpdater(
+        correction,
+        UpdateSchedule(every=3, stop_at=4),
+        measured.get_uniform_copy(0),
+        floor=1e-5,
+    )
+    algorithm = SPDHG(
+        f=f_block,
+        g=IndicatorBox(lower=0),
+        operator=operator,
+        initial=image.get_uniform_copy(1.0),
+        update_objective_interval=2,
+    )
+    algorithm.run(5, callbacks=[CorrectionCallback(updater, objectives)])
+
+    assert [record.iteration for record in updater.history] == [3]
+    assert correction.calls == 1
+    floored = fixed.maximum(1e-5)
+    for kl, views in zip(algorithm.f.functions, objectives.view_indices):
+        np.testing.assert_allclose(
+            kl.eta.as_array(),
+            np.take(floored.as_array(), list(views), axis=-2),
+        )
+
+    prime_updater = AdditiveUpdater(
+        FixedCorrection(fixed),
+        UpdateSchedule(every=100),
+        measured.get_uniform_copy(0),
+    )
+    f_block_prime = BlockFunction(*[fn.function for fn in objectives.functions])
+    CorrectionCallback(prime_updater, objectives, block_function=f_block_prime).prime(
+        image
+    )
+    assert [record.iteration for record in prime_updater.history] == [0]
+    np.testing.assert_allclose(
+        f_block_prime.functions[0].eta.as_array(),
+        np.take(floored.as_array(), list(objectives.view_indices[0]), axis=-2),
+    )

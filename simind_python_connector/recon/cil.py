@@ -33,6 +33,9 @@ class _LinearModelOperator:
     def norm(self) -> float:
         return self.model.norm()
 
+    def is_linear(self) -> bool:
+        return True
+
 
 @dataclass
 class SubsetObjectives:
@@ -99,24 +102,41 @@ def set_subset_additive(
     objectives: SubsetObjectives,
     full_additive: Any,
     eta_floor: float = 1e-5,
+    block_function: Any = None,
 ) -> None:
     """Give every subset objective the matching views of max(full_additive, eta_floor).
 
     KullbackLeibler copies eta when it is created, so each subset gets a new
-    KullbackLeibler instead of an edited one. Selects process-wide SIRF memory
-    storage and clones full_additive under that scheme before subsetting;
-    leaves memory storage selected and does not modify the caller's object.
+    KullbackLeibler instead of an edited one. If ``block_function`` is given
+    (e.g. a CIL ``BlockFunction`` for ``SPDHG``/``PDHG``), its ``functions``
+    tuple is replaced with the updated ``KullbackLeibler`` objects. Selects
+    process-wide SIRF memory storage and clones full_additive under that scheme
+    before subsetting; leaves memory storage selected and does not modify the
+    caller's object.
     """
     import sirf.STIR as sirf
     from cil.optimisation.functions import KullbackLeibler
 
+    if block_function is not None and len(block_function.functions) != len(
+        objectives.functions
+    ):
+        raise ValueError(
+            f"block_function has {len(block_function.functions)} blocks, "
+            f"expected {len(objectives.functions)}"
+        )
+
     sirf.AcquisitionData.set_storage_scheme("memory")
     full_additive = full_additive.clone()
+    updated = []
     for function, b, views in zip(
         objectives.functions, objectives.data, objectives.view_indices
     ):
         eta = full_additive.get_subset(views).maximum(eta_floor)
-        function.function = KullbackLeibler(b=b, eta=eta)
+        kl = KullbackLeibler(b=b, eta=eta)
+        function.function = kl
+        updated.append(kl)
+    if block_function is not None:
+        block_function.functions = tuple(updated)
 
 
 def refresh_stochastic_state(f: Any, x: Any) -> None:
@@ -165,11 +185,13 @@ class CorrectionCallback:
         updater: Any,
         objectives: SubsetObjectives,
         on_update: Optional[Callable[[Any, Any], None]] = None,
+        block_function: Any = None,
     ) -> None:
         self.verbose = 0
         self.updater = updater
         self.objectives = objectives
         self.on_update = on_update
+        self.block_function = block_function
 
     def prime(self, image: Any) -> None:
         """Start from an estimate at image, before Algorithm.run()."""
@@ -178,7 +200,22 @@ class CorrectionCallback:
             self.objectives,
             self.updater.current,
             eta_floor=getattr(self.updater, "floor", 1e-5),
+            block_function=self.block_function,
         )
+
+    def _resolve_block_function(self, algorithm: Any) -> Any:
+        if self.block_function is not None:
+            return self.block_function
+        from cil.optimisation.functions import BlockFunction, KullbackLeibler
+
+        f = getattr(algorithm, "f", None)
+        if (
+            isinstance(f, BlockFunction)
+            and len(f.functions) == len(self.objectives.functions)
+            and all(isinstance(fn, KullbackLeibler) for fn in f.functions)
+        ):
+            return f
+        return None
 
     def __call__(self, algorithm: Any) -> None:
         if not self.updater.maybe_update(algorithm.iteration, algorithm.solution):
@@ -187,6 +224,7 @@ class CorrectionCallback:
             self.objectives,
             self.updater.current,
             eta_floor=getattr(self.updater, "floor", 1e-5),
+            block_function=self._resolve_block_function(algorithm),
         )
         refresh_stochastic_state(algorithm.f, algorithm.solution)
         if self.on_update is not None:
