@@ -33,7 +33,7 @@ COPY --chown=1000:100 . /workspace
 
 RUN python -m pip install --upgrade pip \
     && pip install --index-url https://download.pytorch.org/whl/cpu torch \
-    && pip install pytomography --no-deps \
+    && pip install "pytomography<4" --no-deps \
     && pip install fft-conv-pytorch kornia pydicom rt-utils torchrbf uproot \
     && pip install --constraint /workspace/docker/constraints.txt -e ".[dev,examples]" \
     && pip install "phantomgen @ git+https://github.com/varzakis/phantomgen@d9196118d5caef3f1bd2c27e5732bc03b48aed2a" \

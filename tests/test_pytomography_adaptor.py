@@ -208,8 +208,11 @@ def test_pytomography_axis_helpers_match_real_simind_reader(
 ) -> None:
     from pytomography.io.SPECT import simind as pytomo_simind
 
-    if not hasattr(pytomo_simind, "get_attenuation_map"):
-        pytest.skip("PyTomography >= 4 removed simind.get_attenuation_map")
+    # PyTomography is pinned < 4 (docker/pytomography/Dockerfile) until V3 drops
+    # it; 4.x removed get_attenuation_map, which this z-reversal sentinel needs.
+    assert hasattr(pytomo_simind, "get_attenuation_map"), (
+        "PyTomography >= 4 is installed but unsupported: pin pytomography<4"
+    )
 
     # Distinct dimensions and voxel values expose any axis or slice reversal.
     simind_zyx = np.arange(4 * 3 * 2, dtype=np.float32).reshape(4, 3, 2)
