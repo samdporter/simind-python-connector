@@ -6,9 +6,9 @@ scale_to_reference() against a projection that is already on the wanted
 scale. The source map's magnitude and NN only change the number of photon
 histories (statistics), never the counts.
 
-Two details of the contract: with method="sum" an all-zero reference gives
-0.0, as long as the kept component sum is positive; trim_fraction is only
-read, and only validated, when method="trimmed".
+Two details of the contract: a reference whose sum over the kept bins is zero
+raises ValueError, because a scale of 0.0 would silently zero every output;
+trim_fraction is only read, and only validated, when method="trimmed".
 """
 
 from __future__ import annotations
@@ -89,7 +89,14 @@ def scale_to_reference(
     component_sum = float(kept_component.sum())
     if component_sum <= 0:
         raise ValueError("the component sum over the kept bins must be > 0")
-    return float(kept_reference.sum()) / component_sum
+    reference_sum = float(kept_reference.sum())
+    if reference_sum == 0.0:
+        raise ValueError(
+            "the reference sum over the kept bins is zero, so the scale would be "
+            "0 and silently zero every output; check the reference (for example "
+            "a dead fast model or an all-zero measured sinogram) or the mask"
+        )
+    return reference_sum / component_sum
 
 
 __all__ = ["scale_to_reference"]

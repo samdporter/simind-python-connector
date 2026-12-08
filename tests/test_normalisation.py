@@ -94,8 +94,14 @@ def test_thresholds_that_exclude_every_bin_raise():
         scale_to_reference(np.ones(3), np.zeros(3), method="trimmed")
 
 
-def test_sum_with_zero_reference_returns_zero():
-    assert scale_to_reference(np.ones(4), np.zeros(4)) == pytest.approx(0.0)
+def test_sum_with_zero_reference_raises_instead_of_returning_zero():
+    with pytest.raises(ValueError, match="reference sum .* is zero"):
+        scale_to_reference(np.ones(4), np.zeros(4))
+
+
+def test_trimmed_with_zero_reference_raises():
+    with pytest.raises(ValueError, match="no bins left"):
+        scale_to_reference(np.ones(4), np.zeros(4), method="trimmed")
 
 
 @pytest.mark.parametrize("min_component", [-1.0, np.nan, np.inf])
