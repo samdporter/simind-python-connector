@@ -48,6 +48,33 @@ jobs:
           name: codecov-umbrella
           fail_ci_if_error: false
 
+  stir:
+    # Real STIR from conda-forge (no SIMIND): runs the SPECTUB x-mirror
+    # sentinel (tests/recon/test_spectub_sentinel.py) so an upstream fix to
+    # UCL/STIR#452 shows up as a failure instead of a silent double flip.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: stir
+          create-args: python=3.12 stir
+          condarc: |
+            channels: [conda-forge]
+      - name: Install package
+        run: pip install -e ".[dev]"
+      - name: Run STIR tests that need no SIMIND
+        run: |
+          # The relocated conda-forge build does not find its compiled-in
+          # config directory, so point STIR at it explicitly.
+          export STIR_CONFIG_DIR="$(ls -d "$CONDA_PREFIX"/share/STIR-*/config)"
+          python -m pytest -m "requires_stir and not requires_simind and not requires_sirf and not ci_skip" -v
+
   build:
     runs-on: ubuntu-latest
     steps:
