@@ -61,9 +61,10 @@ Until fixed upstream, pass the ``(z, y, x)`` attenuation array through
    mu_spectub = spectub_attenuation_array(mu_arr)
 
 The flip is controlled by ``SPECTUB_MIRRORS_X`` in
-``simind_python_connector.recon.projector``. A sentinel test
-(``tests/recon/test_spectub_sentinel.py``, needs SIRF) fails when upstream
-stops mirroring, at which point the constant is set to ``False``.
+``simind_python_connector.recon.projector``. The STIR and SIRF sentinel tests
+in ``tests/recon/test_spectub_sentinel.py`` check that the helper aligns
+attenuation with the source. If a backend stops mirroring, verify the
+orientation in both supported backends before changing the shared constant.
 
 See :doc:`example_pages/stir_osem` and :doc:`example_pages/sirf_osem` for full
 examples.

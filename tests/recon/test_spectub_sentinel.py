@@ -8,17 +8,15 @@ workaround would then silently become a bug.
 
 This test uses an asymmetric mu: a sphere centred on an off-axis point source.
 When the matrix mirrors x, the helper puts the sphere on the source and the
-counts drop (about exp(-0.5 /cm * 2.21 cm) = 0.33), whereas the raw array puts
-the sphere on the far side and barely changes them (about 0.92). Measured with
-STIR 6.3 (conda-forge): helper 0.330, raw 0.919. The assertion is relative to
-the no-attenuation counts, so it needs no SIMIND run and no calibration.
+counts drop (about exp(-0.5 /cm * 2.21 cm) = 0.33). Flipping the helper's
+output again puts the sphere on the far side (about 0.92). The same comparison
+holds with the workaround disabled on a backend that does not mirror x.
+Counts are relative to the no-attenuation case, so the test needs no SIMIND
+run or calibration.
 
 The STIR variant runs SPECTUB directly; the SIRF variant runs the same matrix
-through SIRF's wrapper.
-
-If either fails, upstream has probably fixed UCL/STIR#452: set
-``SPECTUB_MIRRORS_X = False`` in ``simind_python_connector/recon/projector.py``
-and rerun the STIR/SIRF validation suites.
+through SIRF's wrapper. If either fails, check whether UCL/STIR#452 was fixed
+in that backend and rerun both variants before changing the shared flag.
 """
 
 import numpy as np
@@ -28,7 +26,7 @@ from simind_python_connector.builders import (
     STIRSPECTAcquisitionDataBuilder,
     STIRSPECTImageDataBuilder,
 )
-from simind_python_connector.recon import spectub_attenuation_array
+from simind_python_connector.recon import projector, spectub_attenuation_array
 from simind_python_connector.utils import get_array
 
 
@@ -80,26 +78,40 @@ def _image(array, backend, path=None):
 
 def _check(counts, mu):
     reference = counts(np.zeros_like(mu), "none")
-    ratio_helper = counts(spectub_attenuation_array(mu), "helper") / reference
-    ratio_raw = counts(mu, "raw") / reference
+    prepared = spectub_attenuation_array(mu)
+    opposite = np.ascontiguousarray(prepared[..., ::-1])
+    ratio_helper = counts(prepared, "helper") / reference
+    ratio_opposite = counts(opposite, "opposite") / reference
 
-    # Geometry as designed: the unflipped sphere sits away from the source.
-    assert ratio_raw > 0.5, (
-        f"raw-mu ratio {ratio_raw:.3f} is not close to 1; the test geometry "
-        "no longer puts the unflipped sphere away from the source"
-    )
-    assert ratio_helper < 0.5 * ratio_raw, (
-        "SPECTUB no longer mirrors x relative to the attenuation image — "
-        "UCL/STIR#452 appears fixed upstream. Set SPECTUB_MIRRORS_X = False "
-        "in simind_python_connector/recon/projector.py and rerun the STIR/SIRF "
-        f"validation suites. (ratio_helper={ratio_helper:.3f}, "
-        f"ratio_raw={ratio_raw:.3f})"
+    assert ratio_opposite > 0.5 and ratio_helper < 0.5 * ratio_opposite, (
+        "The SPECTUB attenuation helper did not put the sphere on the source. "
+        "Check whether the backend changed its x-axis convention (UCL/STIR#452) "
+        "and verify both STIR and SIRF before changing SPECTUB_MIRRORS_X. "
+        f"(helper={ratio_helper:.3f}, opposite={ratio_opposite:.3f})"
     )
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("backend_mirrors_x", [True, False])
+def test_spectub_sentinel_accepts_the_matching_workaround(
+    monkeypatch, backend_mirrors_x
+):
+    monkeypatch.setattr(projector, "SPECTUB_MIRRORS_X", backend_mirrors_x)
+    _, mu = _phantom()
+
+    def counts(mu_array, _name):
+        if backend_mirrors_x:
+            mu_array = mu_array[..., ::-1]
+        if not mu_array.any():
+            return 1.0
+        return 0.33 if np.array_equal(mu_array, mu) else 0.92
+
+    _check(counts, mu)
+
+
+@pytest.mark.unit
 @pytest.mark.requires_stir
-def test_stir_spectub_still_mirrors_x(tmp_path):
+def test_stir_spectub_attenuation_aligns_with_source(tmp_path):
     import stir
 
     template = _template(tmp_path, "stir")
@@ -126,7 +138,7 @@ def test_stir_spectub_still_mirrors_x(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.requires_sirf
-def test_sirf_spectub_still_mirrors_x(tmp_path):
+def test_sirf_spectub_attenuation_aligns_with_source(tmp_path):
     import sirf.STIR as sirf
 
     sirf.AcquisitionData.set_storage_scheme("memory")

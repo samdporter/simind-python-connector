@@ -68,6 +68,9 @@ jobs:
             channels: [conda-forge]
       - name: Install package
         run: pip install -e ".[dev]"
+      - name: Require STIR Python bindings
+        run: |
+          python -c 'import stir; from simind_python_connector.utils import _import_stir_extra; _import_stir_extra()'
       - name: Run STIR tests that need no SIMIND
         run: |
           # The relocated conda-forge build does not find its compiled-in
