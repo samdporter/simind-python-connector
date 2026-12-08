@@ -7,6 +7,39 @@ All notable changes to this project are documented in this file.
 
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`_, and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
+2.0.4 - 2026-12-08
+------------------
+
+A bug-fix release on 2.0.3.
+
+Added
+~~~~~
+
+- ``simind_python_connector.recon.spectub_attenuation_array`` and
+  ``SPECTUB_MIRRORS_X``: the single place that applies the STIR SPECTUB
+  x-mirror workaround (UCL/STIR#452) to attenuation maps. Examples, tests and
+  docs use it instead of hand-written ``mu[..., ::-1]`` flips.
+- STIR sentinel tests (``tests/recon/test_spectub_sentinel.py``) that fail if
+  STIR stops mirroring x in SPECTUB or changes its SPECT start-angle or
+  rotation-direction convention. They run against STIR from conda-forge
+  without SIMIND.
+
+Changed
+~~~~~~~
+
+- The PyTomography container installs ``pytomography<4``. The adaptor still
+  reads PyTomography 4 data, but the real-reader orientation sentinel needs 3.x
+  and now fails instead of skipping on 4.x.
+
+Fixed
+~~~~~
+
+- ``scale_to_reference`` raises ``ValueError`` for an all-zero reference
+  instead of returning a scale of 0.0 that silently zeroed the scaled output.
+- SIMIND v8 voxel runs warn when ``DI``, Index 32 or ``OR`` change the
+  voxel-map orientation (v9 already rejected them).
+- The documented CI test command matches the workflow.
+
 2.0.3 - 2026-12-04
 -------------------
 
