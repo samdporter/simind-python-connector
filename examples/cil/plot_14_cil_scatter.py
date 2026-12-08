@@ -35,6 +35,7 @@ from simind_python_connector.recon import (
     SimindProjector,
     UpdateSchedule,
     reference_normaliser,
+    spectub_attenuation_array,
 )
 from simind_python_connector.recon.cil import (
     CorrectionCallback,
@@ -55,7 +56,7 @@ nema = nema_phantom.nema
 slice_z = nema_phantom.slice_z
 activity_image = _nema.to_sirf_image(nema.activity_mbq)
 mu_image = _nema.to_sirf_image(nema_phantom.mu)
-spectub_mu_image = _nema.to_sirf_image(nema_phantom.mu[..., ::-1])
+spectub_mu_image = _nema.to_sirf_image(spectub_attenuation_array(nema_phantom.mu))
 template = _nema.template(output_dir)
 
 expectation = _nema.simulate_expectation(nema_phantom, template)

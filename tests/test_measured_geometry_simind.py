@@ -14,6 +14,7 @@ from simind_python_connector.core.types import (
     ScoringRoutine,
 )
 from simind_python_connector.normalisation import scale_to_reference
+from simind_python_connector.recon import spectub_attenuation_array
 from simind_python_connector.utils.interfile import (
     check_geometry_match,
     read_header,
@@ -182,8 +183,7 @@ def _simulate_and_compare(label, tmp_path, template, simind_inputs, reference_in
     ref_activity, ref_mu, ref_voxel = reference_inputs
     ref_source = _image(ref_activity, ref_voxel)
     matrix = sirf.SPECTUBMatrix()
-    # STIR SPECTUB mirrors x relative to the mu map (UCL/STIR#452)
-    matrix.set_attenuation_image(_image(ref_mu[..., ::-1], ref_voxel))
+    matrix.set_attenuation_image(_image(spectub_attenuation_array(ref_mu), ref_voxel))
     matrix.set_keep_all_views_in_cache(True)
     matrix.set_resolution_model(0.0, 0.0, False)  # no PSF
     model = sirf.AcquisitionModelUsingMatrix(matrix)

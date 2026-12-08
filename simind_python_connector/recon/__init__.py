@@ -15,10 +15,12 @@ from simind_python_connector.recon.diagnostics import (
     poisson_nll,
 )
 from simind_python_connector.recon.projector import (
+    SPECTUB_MIRRORS_X,
     SimindComponent,
     SimindProjector,
     measured_normaliser,
     reference_normaliser,
+    spectub_attenuation_array,
 )
 from simind_python_connector.recon.updates import (
     AdditiveUpdater,
@@ -28,6 +30,7 @@ from simind_python_connector.recon.updates import (
 
 
 __all__ = [
+    "SPECTUB_MIRRORS_X",
     "AdditiveUpdater",
     "CorrectionModel",
     "ResidualCorrection",
@@ -40,4 +43,5 @@ __all__ = [
     "measured_normaliser",
     "poisson_nll",
     "reference_normaliser",
+    "spectub_attenuation_array",
 ]

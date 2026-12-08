@@ -50,13 +50,20 @@ Reconstructing with STIR or SIRF SPECTUB
 
 STIR's ``SPECTUB`` projector (up to at least STIR 6.4) mirrors ``x`` relative
 to the attenuation map (`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_).
-Until fixed upstream, flip the attenuation array along ``x`` (the last axis of a
-``(z, y, x)`` array) before calling ``set_attenuation_image`` (SIRF) or
-``set_attenuation_image_sptr`` (STIR):
+Until fixed upstream, pass the ``(z, y, x)`` attenuation array through
+``spectub_attenuation_array`` (which flips it along ``x``) before calling
+``set_attenuation_image`` (SIRF) or ``set_attenuation_image_sptr`` (STIR):
 
 .. code-block:: python
 
-   mu_flipped = mu_arr[..., ::-1]
+   from simind_python_connector.recon import spectub_attenuation_array
+
+   mu_spectub = spectub_attenuation_array(mu_arr)
+
+The flip is controlled by ``SPECTUB_MIRRORS_X`` in
+``simind_python_connector.recon.projector``. A sentinel test
+(``tests/recon/test_spectub_sentinel.py``, needs SIRF) fails when upstream
+stops mirroring, at which point the constant is set to ``False``.
 
 See :doc:`example_pages/stir_osem` and :doc:`example_pages/sirf_osem` for full
 examples.

@@ -17,6 +17,7 @@ import sirf.STIR as sirf
 from simind_python_connector import SirfSimindAdaptor, configs
 from simind_python_connector.builders import STIRSPECTImageDataBuilder
 from simind_python_connector.core.types import DEFAULT_QUANTIZATION_SCALE
+from simind_python_connector.recon import spectub_attenuation_array
 
 
 if shutil.which(os.environ.get("SIMIND_BIN") or "simind") is None:
@@ -60,8 +61,9 @@ def read_sirf_image(array: np.ndarray, base: Path) -> sirf.ImageData:
 # acquisition grid.
 source_image = read_sirf_image(source, output_dir / "sirf_source")
 mu_image = read_sirf_image(mu_map, output_dir / "sirf_mu")
-# STIR SPECTUB mirrors x relative to the attenuation image (UCL/STIR#452).
-spectub_mu_image = read_sirf_image(mu_map[..., ::-1], output_dir / "sirf_spectub_mu")
+spectub_mu_image = read_sirf_image(
+    spectub_attenuation_array(mu_map), output_dir / "sirf_spectub_mu"
+)
 
 adaptor = SirfSimindAdaptor(
     config_source=configs.get("Example.yaml"),

@@ -4,7 +4,28 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+import numpy as np
+
 from simind_python_connector.normalisation import scale_to_reference
+
+
+#: STIR's SPECTUB mirrors x relative to the attenuation image (UCL/STIR#452).
+#: tests/recon/test_spectub_sentinel.py fails if upstream changes this.
+SPECTUB_MIRRORS_X = True
+
+
+def spectub_attenuation_array(mu_zyx: Any) -> Any:
+    """Return a (z, y, x) mu array in the frame SPECTUB expects.
+
+    STIR's SPECTUB matrix mirrors x relative to the attenuation image
+    (UCL/STIR#452), so the array is flipped along x (the last axis) while
+    ``SPECTUB_MIRRORS_X`` is true. The flip returns a contiguous copy; the
+    input is never modified. Once upstream is fixed the array is returned
+    unchanged.
+    """
+    if not SPECTUB_MIRRORS_X:
+        return mu_zyx
+    return np.ascontiguousarray(np.asarray(mu_zyx)[..., ::-1])
 
 
 class SimindProjector:

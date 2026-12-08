@@ -16,8 +16,8 @@ SIRF details
 ``sirf.ImageData``, while ``SirfSimindAdaptor`` returns ``sirf.AcquisitionData``
 for ``get_total_output(window=1)`` and ``get_scatter_output(window=1)``. Because
 SIRF wraps STIR's ``SPECTUB`` matrix
-(`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_), ``mu_map[..., ::-1]``
-is passed to ``sirf.SPECTUBMatrix.set_attenuation_image`` (see
+(`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_), ``spectub_attenuation_array(mu_map)``
+(an x-flip) is passed to ``sirf.SPECTUBMatrix.set_attenuation_image`` (see
 :doc:`/backends`).
 
 ``sirf.OSMAPOSLReconstructor`` runs 4 subsets and 8 subiterations with

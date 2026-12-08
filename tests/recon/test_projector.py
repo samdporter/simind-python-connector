@@ -210,3 +210,21 @@ def test_normalisers_unwrap_mask_with_as_array():
     assert meas_norm({"all_interactions": FakeData([[[2.0, 50.0]]])}, None) == (
         pytest.approx(4.0)
     )
+
+
+@pytest.mark.parametrize("mirrors", [True, False])
+def test_spectub_attenuation_array_flips_x_only_while_upstream_mirrors(
+    monkeypatch, mirrors
+):
+    monkeypatch.setattr(projector_mod, "SPECTUB_MIRRORS_X", mirrors)
+    mu = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
+
+    out = projector_mod.spectub_attenuation_array(mu)
+
+    if mirrors:
+        np.testing.assert_array_equal(out, mu[..., ::-1])
+        assert out.flags["C_CONTIGUOUS"]
+        assert not np.shares_memory(out, mu)
+    else:
+        np.testing.assert_array_equal(out, mu)
+    np.testing.assert_array_equal(mu.ravel(), np.arange(24))  # input untouched

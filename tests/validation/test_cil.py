@@ -19,6 +19,7 @@ from simind_python_connector.recon import (
     SimindProjector,
     UpdateSchedule,
     reference_normaliser,
+    spectub_attenuation_array,
 )
 
 
@@ -121,8 +122,7 @@ def setup(tmp_path_factory):
     template = _template(root)
     activity, mu = _phantom()
     mu_image = _image(mu)
-    # STIR SPECTUB mirrors x relative to the mu map (UCL/STIR#452)
-    spectub_mu_image = _image(mu[..., ::-1])
+    spectub_mu_image = _image(spectub_attenuation_array(mu))
 
     def make_model():
         matrix = sirf.SPECTUBMatrix()

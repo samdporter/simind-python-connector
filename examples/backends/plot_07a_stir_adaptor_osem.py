@@ -17,6 +17,7 @@ import stir
 from simind_python_connector import StirSimindAdaptor, configs
 from simind_python_connector.builders import STIRSPECTImageDataBuilder
 from simind_python_connector.core.types import DEFAULT_QUANTIZATION_SCALE
+from simind_python_connector.recon import spectub_attenuation_array
 from simind_python_connector.utils import get_array
 
 
@@ -58,8 +59,9 @@ def read_stir_image(array: np.ndarray, base: Path) -> stir.FloatVoxelsOnCartesia
 
 source_image = read_stir_image(source, output_dir / "stir_source")
 mu_image = read_stir_image(mu_map, output_dir / "stir_mu")
-# STIR SPECTUB mirrors x relative to the attenuation image (UCL/STIR#452).
-spectub_mu_image = read_stir_image(mu_map[..., ::-1], output_dir / "stir_spectub_mu")
+spectub_mu_image = read_stir_image(
+    spectub_attenuation_array(mu_map), output_dir / "stir_spectub_mu"
+)
 
 adaptor = StirSimindAdaptor(
     config_source=configs.get("Example.yaml"),

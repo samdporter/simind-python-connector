@@ -46,6 +46,7 @@ from simind_python_connector.recon import (
     ScatterCorrection,
     SimindProjector,
     UpdateSchedule,
+    spectub_attenuation_array,
 )
 from simind_python_connector.recon.osem import run_osem_with_corrections
 
@@ -64,7 +65,7 @@ nema_phantom = _nema.phantom()
 nema = nema_phantom.nema
 activity_image = _nema.to_sirf_image(nema.activity_mbq)
 mu_image = _nema.to_sirf_image(nema_phantom.mu)
-spectub_mu_image = _nema.to_sirf_image(nema_phantom.mu[..., ::-1])
+spectub_mu_image = _nema.to_sirf_image(spectub_attenuation_array(nema_phantom.mu))
 template = _nema.template(output_dir)
 
 expectation = _nema.simulate_expectation(nema_phantom, template)

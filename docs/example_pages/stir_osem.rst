@@ -17,8 +17,8 @@ The script writes ``(32, 32, 32)`` source and attenuation volumes with
 ``stir.FloatVoxelsOnCartesianGrid``; ``StirSimindAdaptor`` converts mm spacing
 to SIMIND cm internally. Because STIR ``ProjMatrixByBinSPECTUB`` mirrors x
 relative to the attenuation image
-(`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_), ``mu_map[..., ::-1]``
-is passed to ``set_attenuation_image_sptr`` (see :doc:`/backends`).
+(`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_), ``spectub_attenuation_array(mu_map)``
+(an x-flip) is passed to ``set_attenuation_image_sptr`` (see :doc:`/backends`).
 
 Configure ``ProjMatrixByBinSPECTUB``, ``ProjectorByBinPairUsingProjMatrixByBin``,
 and ``PoissonLogLikelihoodWithLinearModelForMeanAndProjData3DFloat`` without

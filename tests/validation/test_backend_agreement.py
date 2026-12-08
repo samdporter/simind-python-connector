@@ -10,6 +10,7 @@ from simind_python_connector.core.types import (
     DEFAULT_QUANTIZATION_SCALE,
     ScoringRoutine,
 )
+from simind_python_connector.recon import spectub_attenuation_array
 
 
 pytestmark = [pytest.mark.validation, pytest.mark.requires_simind]
@@ -113,8 +114,7 @@ def test_sirf_reconstruction_is_saved(tmp_path, engine):
     data = adaptor.run()["all_interactions"]
 
     matrix = sirf.SPECTUBMatrix()
-    # STIR SPECTUB mirrors x relative to the mu map (UCL/STIR#452)
-    matrix.set_attenuation_image(image(mu[..., ::-1]))
+    matrix.set_attenuation_image(image(spectub_attenuation_array(mu)))
     matrix.set_keep_all_views_in_cache(True)
     matrix.set_resolution_model(0.0, 0.0, False)
     acq_model = sirf.AcquisitionModelUsingMatrix(matrix)
