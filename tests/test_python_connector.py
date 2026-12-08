@@ -561,6 +561,76 @@ def test_v9_voxel_centering_rejects_unsupported_map_orientations(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("orientation", ["DI", "density", "OR"])
+def test_v8_voxel_centering_warns_on_unsupported_map_orientations(
+    tmp_path: Path, orientation: str, recwarn
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        simind_version=8,
+    )
+    connector.configure_voxel_phantom(
+        np.ones((4, 4, 4), dtype=np.float32),
+        np.zeros((4, 4, 4), dtype=np.float32),
+        voxel_size_mm=4.42,
+    )
+    if orientation == "DI":
+        connector.runtime_switches.set_switch("DI", 1)
+    elif orientation == "density":
+        connector.add_config_value(32, 1)
+    else:
+        connector.runtime_switches.set_switch("OR", 2)
+
+    class _Reached(Exception):
+        pass
+
+    def fake_run_simulation(*args, **kwargs):
+        raise _Reached
+
+    connector.executor.run_simulation = fake_run_simulation
+    # v8 is not rejected: the run gets as far as the executor.
+    with pytest.raises(_Reached):
+        connector.run()
+    matches = [
+        w
+        for w in recwarn
+        if issubclass(w.category, UserWarning)
+        and "change the voxel-map orientation" in str(w.message)
+    ]
+    assert len(matches) == 1
+
+
+@pytest.mark.unit
+def test_v8_voxel_centering_with_default_orientation_does_not_warn(
+    tmp_path: Path, recwarn
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        simind_version=8,
+    )
+    connector.configure_voxel_phantom(
+        np.ones((4, 4, 4), dtype=np.float32),
+        np.zeros((4, 4, 4), dtype=np.float32),
+        voxel_size_mm=4.42,
+    )
+
+    class _Reached(Exception):
+        pass
+
+    def fake_run_simulation(*args, **kwargs):
+        raise _Reached
+
+    connector.executor.run_simulation = fake_run_simulation
+    with pytest.raises(_Reached):
+        connector.run()
+    assert not [
+        w for w in recwarn if "change the voxel-map orientation" in str(w.message)
+    ]
+
+
+@pytest.mark.unit
 def test_python_connector_penetrate_uses_bxx_component_headers(
     tmp_path: Path, monkeypatch
 ):

@@ -922,14 +922,25 @@ class SimindPythonConnector(BaseConnector):
             )
 
         v9_voxel_offsets = None
-        if self.simind_version == 9 and self._phantom_mode == "voxel":
+        if self._phantom_mode == "voxel":
             di = run_switches_holder.switches.get("DI", 0)
             density_direction = self.config.get_value(32)
             orientation = run_switches_holder.switches.get("OR")
             if di != 0 or density_direction != 0 or orientation is not None:
-                raise ValueError(
-                    "v9 voxel centring requires DI=0, Index32=0 and default OR"
+                if self.simind_version == 9:
+                    raise ValueError(
+                        "v9 voxel centring requires DI=0, Index32=0 and default OR"
+                    )
+                warnings.warn(
+                    "DI, Index 32 or OR change the voxel-map orientation, which "
+                    "this connector's geometry (and the STIR/SIRF templates) "
+                    "assumes is the default. SIMIND v8 accepts them silently, so "
+                    "the projections may not match the voxel geometry. Use DI=0, "
+                    "Index32=0 and no OR unless you mean to.",
+                    UserWarning,
+                    stacklevel=2,
                 )
+        if self.simind_version == 9 and self._phantom_mode == "voxel":
             source_pixel_cm = float(
                 run_switches_holder.switches.get("PX", self.config.get_value(31))
             )
