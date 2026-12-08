@@ -38,7 +38,7 @@ The CI selection is:
 
 .. code-block:: bash
 
-    python -m pytest -m "not integration and not requires_sirf and not requires_stir and not requires_simind and not requires_pytomography and not requires_cil and not ci_skip"
+    python -m pytest -m "not integration and not requires_sirf and not requires_stir and not requires_simind and not requires_pytomography and not requires_cil and not ci_skip and not validation"
 
 Docker Backend Isolation
 ------------------------
