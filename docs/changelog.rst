@@ -7,6 +7,37 @@ All notable changes to this project are documented in this file.
 
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`_, and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
+2.1.0 - 2026-12-10
+------------------
+
+A feature release on 2.0.4.
+
+Added
+~~~~~
+
+- CIL ``LinearOperator`` and ``BlockFunction`` support in
+  ``simind_python_connector.recon.cil`` (``build_subset_objectives`` exposes
+  ``linear_models`` and ``CorrectionCallback`` updates ``BlockFunction``
+  objectives) for primal-dual solvers such as SPDHG and PDHG.
+- ``simind_python_connector.recon.smooth_projection_array`` and optional
+  smoothing in ``ResidualCorrection`` (``smoothing_fwhm_bins``,
+  ``smooth_across_views``).
+- ``UpdateRecord.clipped_fraction`` diagnostic recording the fraction of bins
+  clipped to zero on each additive update.
+- ``SimindProjector(..., before_run=...)`` hook for per-update history
+  budgeting or adaptor configuration before each Monte Carlo run.
+- Disjoint NEMA analysis ROI helpers (``analysis_masks``, ``cache_key``) in
+  ``examples/_nema.py``.
+
+Changed
+~~~~~~~
+
+- Warn when ``NN > 1`` is set while ``quantization_scale < 1.0``, clarifying
+  the trade-off between ``quantization_scale`` precision and ``NN`` history
+  scaling.
+- ``recon.diagnostics`` and ``recon.projector`` accept STIR objects unwrapped
+  via ``get_array`` and take a fast path for plain NumPy arrays.
+
 2.0.4 - 2026-12-08
 ------------------
 
