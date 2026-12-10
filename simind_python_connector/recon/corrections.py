@@ -175,7 +175,9 @@ def smooth_projection_array(
 
     Preserves the total count when the sum is non-cancelling; signed near-zero
     fields are left unrescaled. With ``across_views=True``, also smooths along
-    the view axis with circular wrapping.
+    the view axis with circular wrapping, which assumes the views cover a full
+    360 degree orbit. Do not use ``across_views=True`` for a 180 degree
+    acquisition: the wrap would couple the first and last views.
     """
     return _smooth_array(array, fwhm_bins, across_views=across_views)
 
@@ -199,6 +201,9 @@ class ResidualCorrection:
 
     fast_model must be the full-data linear model without an additive term;
     base_additive is whatever the accurate model does not include.
+
+    smooth_across_views wraps around the view axis, so it assumes the views
+    cover 360 degrees. It is not valid for a 180 degree acquisition.
     """
 
     def __init__(

@@ -56,7 +56,16 @@ def test_non_square_slices_match_the_same_slices_padded_to_square(tmp_path: Path
         per_view = p.sum(axis=1)
         return (per_view * bins_mm).sum(axis=1) / per_view.sum(axis=1)
 
-    assert np.abs(centroids(projection)) == pytest.approx([40, 16, 40, 16], abs=1.0)
-    assert centroids(projection) == pytest.approx(centroids(padded), abs=0.5)
+    # The phantom sits at (x, y) = (+40, -16) mm, so the views 180 degrees apart
+    # have centroids of equal size and opposite sign. The magnitudes are checked
+    # without a sign, and the signed centroids are compared with the padded run.
+    # The sign convention of SIMIND's bins relative to image x can't be derived
+    # from this code without a run, so no absolute sign is asserted. A mirrored
+    # non-square projection would still fail the signed comparison below.
+    signed = centroids(projection)
+    assert np.abs(signed) == pytest.approx([40, 16, 40, 16], abs=1.0)
+    assert np.sign(signed[0]) == -np.sign(signed[2])
+    assert np.sign(signed[1]) == -np.sign(signed[3])
+    assert signed == pytest.approx(centroids(padded), abs=0.5)
     counts = projection.sum(axis=(1, 2))
     assert counts == pytest.approx(padded.sum(axis=(1, 2)), rel=0.03)

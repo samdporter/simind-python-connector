@@ -1,6 +1,7 @@
 """Tests for SIMIND to STIR converter."""
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -119,17 +120,17 @@ class TestConversionRules:
         assert rule.matches("start angle := 0.000000")
         assert not rule.matches("Radius := 134")
 
-        # Test conversion - 0 + 180 = 180
+        # Test conversion - 0 + 180 = 180 (anchored so 1800 or 1801 can't match)
         line, context = rule.convert("start angle := 0.000000", {})
-        assert "start angle := 180" in line
+        assert re.fullmatch(r"start angle := 180(\.0*)?", line)
 
         # Test conversion - 90 + 180 = 270
         line, context = rule.convert("start angle := 90.000000", {})
-        assert "start angle := 270" in line
+        assert re.fullmatch(r"start angle := 270(\.0*)?", line)
 
         # Test wrap-around - 270 + 180 = 450 % 360 = 90
         line, context = rule.convert("start angle := 270.000000", {})
-        assert "start angle := 90" in line
+        assert re.fullmatch(r"start angle := 90(\.0*)?", line)
 
     def test_number_format_rule(self):
         """Test number format conversion."""
@@ -308,7 +309,7 @@ class TestSimindToStirConverter:
         assert converter.config is not None
         assert len(converter.rules) > 0
 
-    def test_converter_with_custom_config(self):
+    def test_converter_with_custom_config(self, tmp_path):
         """Test converter with custom configuration."""
         config = ConversionConfig(
             radius_scale_factor=1.0,
@@ -316,6 +317,25 @@ class TestSimindToStirConverter:
         )
         converter = SimindToStirConverter(config)
         assert converter.config.radius_scale_factor == 1.0
+
+        # The 90 degree offset must reach the written header: SIMIND's start
+        # angle 0 becomes 90 (the default offset of 180 would give 180).
+        h00_file = tmp_path / "output.h00"
+        h00_file.write_text(
+            "!INTERFILE :=\n"
+            "!name of data file := output.a00\n"
+            "start angle := 0.000000\n"
+            "!END OF INTERFILE :=\n"
+        )
+        hs_file = tmp_path / "output.hs"
+        converter.convert_file(str(h00_file), str(hs_file))
+        start_lines = [
+            line
+            for line in hs_file.read_text().splitlines()
+            if line.startswith("start angle")
+        ]
+        assert len(start_lines) == 1
+        assert re.fullmatch(r"start angle := 90(\.0*)?", start_lines[0])
 
     def test_penetrate_headers_apply_enum_metadata(self, tmp_path):
         """Ensure penetrate metadata from enum is propagated to headers."""

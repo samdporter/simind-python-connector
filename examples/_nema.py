@@ -560,6 +560,136 @@ def background_cov(image: np.ndarray, phantom: Phantom) -> float:
     return float(values.std() / values.mean())
 
 
+def _shift_or(mask: np.ndarray, steps: int) -> np.ndarray:
+    """Binary dilation by ``steps`` voxels with a 6-connected element (numpy only)."""
+    out = mask.copy()
+    for _ in range(steps):
+        grown = out.copy()
+        for axis in range(out.ndim):
+            for shift in (1, -1):
+                moved = np.roll(out, shift, axis=axis)
+                edge = [slice(None)] * out.ndim
+                edge[axis] = slice(0, 1) if shift == 1 else slice(-1, None)
+                moved[tuple(edge)] = False  # no wrap-around at the grid edge
+                grown |= moved
+        out = grown
+    return out
+
+
+def _erode(mask: np.ndarray, steps: int) -> np.ndarray:
+    """Binary erosion; the grid boundary counts as outside the mask."""
+    padded = np.pad(mask, 1, constant_values=False)
+    inner = ~_shift_or(~padded, steps)
+    return inner[1:-1, 1:-1, 1:-1]
+
+
+def analysis_masks(
+    nema: Any,
+    *,
+    sphere_threshold: float = 0.6,
+    erode_background_mm: float = 14.0,
+    sphere_margin_mm: float = 14.0,
+) -> dict[str, np.ndarray]:
+    """Disjoint ROIs for contrast, noise and lung scoring (boolean arrays).
+
+    ``nema.masks`` are binary and include every voxel touching a structure, so
+    the sphere masks are 2-3x the sphere volume and the background mask overlaps
+    the spheres and lung. Scoring on them caps the truth itself at CRC 0.36-0.61
+    with a background CoV of 0.38. Because the phantom is supersampled, the
+    activity is fractional at the edges, so these ROIs use it directly:
+
+    - sphere ROIs: sphere-mask voxels (grown by one voxel) whose activity is at
+      least ``sphere_threshold`` of the hot-sphere voxel value. The default 0.6
+      keeps the ROIs close to each sphere's true volume (7 and 12 voxels for the
+      17 and 22 mm spheres at 7 mm, against 7.5 and 16.3); at 0.7 and above the
+      two small spheres drop to 4 and 8 voxels, so the truth ceiling (CRC 0.79,
+      0.86, 0.84, 0.91 at 0.6) is the price of a less noisy ROI;
+    - lung ROI: lung-insert voxels with essentially no activity, eroded by one
+      voxel;
+    - background ROI: background voxels at the plain background value, at least
+      ``erode_background_mm`` from the cylinder boundary and ``sphere_margin_mm``
+      from every sphere and the lung.
+    """
+    activity = np.asarray(nema.activity_mbq, dtype=np.float64)
+    masks = {name: np.asarray(m) > 0 for name, m in nema.masks.items()}
+    voxel_mm = float(min(nema.voxel_size_mm))
+    hot = activity.max()
+    bg_value = float(np.median(activity[masks["background"]]))
+
+    rois: dict[str, np.ndarray] = {}
+    for name in SPHERES:
+        rois[name] = _shift_or(masks[name], 1) & (activity >= sphere_threshold * hot)
+    rois["lung_insert"] = _erode(
+        masks["lung_insert"] & (activity <= 0.05 * bg_value), 1
+    )
+
+    structures = np.zeros_like(masks["background"])
+    for name, mask in masks.items():
+        if name != "background":
+            structures |= mask
+    margin = int(np.ceil(sphere_margin_mm / voxel_mm))
+    plain = masks["background"] & np.isclose(activity, bg_value, rtol=0.01)
+    rois["background"] = _erode(
+        plain, int(np.ceil(erode_background_mm / voxel_mm))
+    ) & ~_shift_or(structures, margin)
+    return rois
+
+
+def contrast_metrics(image: np.ndarray, rois: dict[str, np.ndarray]) -> dict[str, Any]:
+    """CRC per sphere, lung/background ratio and background CoV on ``rois``.
+
+    Same formulas as the tutorials: CRC = (sphere mean / background mean - 1) /
+    (true ratio - 1), lung = lung mean / background mean, CoV = std / mean of the
+    background ROI.
+    """
+    image = np.asarray(image, dtype=np.float64)
+    bg = image[rois["background"]]
+    bg_mean = float(bg.mean())
+    return {
+        "crc": {
+            name: float((image[rois[name]].mean() / bg_mean - 1.0) / (TRUE_RATIO - 1.0))
+            for name in SPHERES
+        },
+        "lung": float(image[rois["lung_insert"]].mean() / bg_mean),
+        "cov": float(bg.std() / bg_mean),
+    }
+
+
+def truth_metrics(activity: np.ndarray, rois: dict[str, np.ndarray]) -> dict[str, Any]:
+    """Ceiling of the metrics: the true activity scored on the same ROIs."""
+    return contrast_metrics(activity, rois)
+
+
+def format_truth_ceiling(truth: dict[str, Any]) -> str:
+    """One-line summary of a ``truth_metrics`` result for the console."""
+    crc = " ".join(f"{k}={v:.2f}" for k, v in truth["crc"].items())
+    return (
+        f"Truth ceiling on these ROIs | CRC: {crc} | lung/bg={truth['lung']:.3f} "
+        f"| bg CoV={truth['cov']:.3f}"
+    )
+
+
+def cache_key(**parameters: Any) -> str:
+    """Short hash of the parameters that produced a cached truth/expectation."""
+    return hashlib.sha1(
+        json.dumps(parameters, sort_keys=True, default=str).encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:12]
+
+
+def cache_matches(sidecar: Path, key: str) -> bool:
+    """True if the sidecar JSON next to a cache holds this key."""
+    try:
+        return json.loads(Path(sidecar).read_text()).get("key") == key
+    except (OSError, ValueError):
+        return False
+
+
+def write_cache_key(sidecar: Path, key: str) -> None:
+    """Record the key of a freshly computed cache."""
+    Path(sidecar).write_text(json.dumps({"key": key}))
+
+
 def mean_and_sem(values: Any) -> tuple[np.ndarray, np.ndarray]:
     """Mean and standard error over the first axis of independent realisations."""
     array = np.asarray(values, dtype=np.float64)

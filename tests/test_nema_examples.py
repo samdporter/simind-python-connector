@@ -435,3 +435,46 @@ def test_reused_cache_rejects_metadata_with_other_settings(tmp_path, monkeypatch
 
     with pytest.raises(RuntimeError, match="settings do not match"):
         _nema.simulate_expectation(_FakePhantom(), **kwargs)
+
+
+@pytest.fixture(scope="module")
+def _small_nema():
+    pytest.importorskip("phantomgen")
+    from simind_python_connector.phantoms import nema_iec_phantom
+
+    return nema_iec_phantom(
+        _nema.GRID, (_nema.VOXEL_MM,) * 3, preset="pet", supersample=4
+    )
+
+
+@pytest.mark.requires_phantomgen
+def test_analysis_masks_are_disjoint_and_non_empty(_small_nema):
+    rois = _nema.analysis_masks(_small_nema)
+
+    assert set(rois) == {*_nema.SPHERES, "lung_insert", "background"}
+    assert all(mask.dtype == bool and mask.any() for mask in rois.values())
+    assert sum(mask.astype(int) for mask in rois.values()).max() == 1
+
+
+@pytest.mark.requires_phantomgen
+def test_truth_ceiling_is_clean_on_analysis_masks(_small_nema):
+    rois = _nema.analysis_masks(_small_nema)
+    truth = _nema.truth_metrics(_small_nema.activity_mbq, rois)
+
+    assert truth["cov"] < 0.05
+    assert truth["lung"] < 0.05
+    # Default sphere_threshold=0.6 achieves 0.79 / 0.86 / 0.84 / 0.91 for the
+    # 17-37 mm spheres (partial volume at 7 mm voxels); higher thresholds trade
+    # ROI size for a ceiling nearer 1.
+    assert all(value > 0.75 for value in truth["crc"].values())
+    assert truth["crc"]["sphere_6"] > 0.88
+
+
+def test_cache_key_changes_with_parameters_and_sidecar_round_trips(tmp_path):
+    key = _nema.cache_key(scale=1.0, seeds=[1, 2])
+    sidecar = tmp_path / "truth.json"
+
+    assert not _nema.cache_matches(sidecar, key)
+    _nema.write_cache_key(sidecar, key)
+    assert _nema.cache_matches(sidecar, key)
+    assert not _nema.cache_matches(sidecar, _nema.cache_key(scale=2.0, seeds=[1, 2]))

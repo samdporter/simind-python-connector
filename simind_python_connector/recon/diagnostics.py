@@ -11,6 +11,8 @@ from simind_python_connector.utils import get_array
 
 
 def _array(data: Any) -> np.ndarray:
+    if isinstance(data, np.ndarray):
+        return np.asarray(data, dtype=np.float64)
     try:
         values = get_array(data)
     except AttributeError:

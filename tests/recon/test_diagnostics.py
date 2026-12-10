@@ -100,3 +100,47 @@ def test_poisson_nll_accepts_objects_unwrapped_by_get_array(monkeypatch):
     )
     nll = poisson_nll(_StirLikeProjData([2.0]), _StirLikeProjData([2.0]))
     assert nll == pytest.approx(2.0 - 2.0 * math.log(2.0))
+
+
+class _RealAsArrayData:
+    """Minimal real class with as_array(); no mock sits in front of get_array."""
+
+    def __init__(self, arr):
+        self._arr = np.asarray(arr, dtype=np.float32)
+
+    def as_array(self):
+        return self._arr
+
+
+def test_poisson_nll_converts_a_real_as_array_object_without_mocking():
+    nll = poisson_nll(_RealAsArrayData([2.0]), _RealAsArrayData([2.0]))
+    assert nll == pytest.approx(2.0 - 2.0 * math.log(2.0))
+
+
+def test_poisson_nll_passes_plain_ndarrays_without_calling_get_array(monkeypatch):
+    import simind_python_connector.recon.diagnostics as diag_mod
+
+    def _fail(_):
+        raise AssertionError("get_array must not be called for a plain ndarray")
+
+    monkeypatch.setattr(diag_mod, "get_array", _fail)
+    nll = poisson_nll(np.array([2], dtype=np.int64), np.array([2.0]))
+    assert nll == pytest.approx(2.0 - 2.0 * math.log(2.0))
+
+
+def test_projector_as_array_returns_plain_ndarrays_untouched(monkeypatch):
+    import simind_python_connector.recon.projector as proj_mod
+
+    def _fail(_):
+        raise AssertionError("get_array must not be called for a plain ndarray")
+
+    monkeypatch.setattr(proj_mod, "get_array", _fail)
+    arr = np.arange(4.0)
+    assert proj_mod._as_array(arr) is arr
+
+
+def test_projector_as_array_uses_as_array_on_real_objects():
+    from simind_python_connector.recon.projector import _as_array
+
+    obj = _RealAsArrayData([1.0, 2.0])
+    np.testing.assert_array_equal(_as_array(obj), np.array([1.0, 2.0], np.float32))

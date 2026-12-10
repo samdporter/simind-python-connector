@@ -100,6 +100,8 @@ class SimindProjector:
 
 
 def _as_array(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return value
     try:
         return get_array(value)
     except AttributeError:

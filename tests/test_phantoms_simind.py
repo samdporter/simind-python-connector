@@ -216,7 +216,12 @@ def test_5_phantomgen_nema_by_route_1_matches_spectub(tmp_path):
     for name, mask in sorted(phantom.masks.items()):
         print(f"{name}: {phantom.activity_mbq[mask > 0].sum():.3f} MBq")
     print(f"SIMIND counts {sim.sum():.4g}")
-    _, centre_gap = _compare("NEMA vs SPECTUB", sim, ref)
+    correlation, centre_gap = _compare("NEMA vs SPECTUB", sim, ref)
+    # 0.9 matches the full-profile gate in test_measured_geometry_simind.py. The
+    # centre of mass alone is dominated by the symmetric background, so the
+    # correlation is what sees the insert pattern. First guess: confirm on a
+    # SIMIND run before relying on this threshold.
+    assert correlation > 0.9
     assert centre_gap <= 1.0
 
 

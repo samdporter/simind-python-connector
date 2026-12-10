@@ -182,9 +182,11 @@ def pytomography_run(tmp_path_factory, engine):
     adaptor.run()
     projections = adaptor.get_outputs()["all_interactions"]
 
-    object_meta, proj_meta = pytomo_simind.get_metadata(
-        str(adaptor.get_output_header_path("all_interactions"))
-    )
+    all_h00_path = str(adaptor.get_output_header_path("all_interactions"))
+    if hasattr(pytomo_simind, "get_metadata"):
+        object_meta, proj_meta = pytomo_simind.get_metadata(all_h00_path)
+    else:  # PyTomography >= 4 returns (projections, object_meta, proj_meta)
+        _, object_meta, proj_meta = pytomo_simind.read_simind(all_h00_path)
     system_matrix = SPECTSystemMatrix(
         obj2obj_transforms=[SPECTAttenuationTransform(attenuation_map=mu_tensor)],
         proj2proj_transforms=[],

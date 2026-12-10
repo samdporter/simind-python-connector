@@ -71,9 +71,18 @@ PROFILE = _select_profile()
 _N = PROFILE.grid
 _VIEWS = PROFILE.views
 _VOXEL = 4.42
-_SPHERE_OFFSET = max(2, _N // 5)
 _SPHERE_RADIUS_SQ = max(1, (_N // 10) ** 2)
 _ISOTROPIC = (_VOXEL, _VOXEL, _VOXEL)
+# Offsets in voxels, scaled from the 64^3 full profile (dx=7, dy=5, dz=3) and
+# kept at least 1 so all three axes are exercised. A source at (dx, dy) projects
+# to dx*cos(theta) + dy*sin(theta), which is unchanged by theta -> -theta only
+# when dy = 0, so a wrong rotation sign is visible only through dy. dz checks
+# the axial placement and the rod checks that mu is not x-symmetric.
+_SPHERE_DX = max(3, round(7 * _N / 64))
+_SPHERE_DY = max(2, round(5 * _N / 64))
+_SPHERE_DZ = max(1, round(3 * _N / 64))
+_ROD_OFFSET = (0.15 * _N, -0.15 * _N)  # (x, y) voxels from the axis
+_ROD_RADIUS_SQ = max(1, _N // 16) ** 2
 
 
 def _image(array, voxel):
@@ -94,17 +103,23 @@ def _image(array, voxel):
 
 
 def _phantom(dims=(_N, _N, _N)):
-    """Water cylinder with a hot sphere off the axis, in voxel units of dims."""
+    """Water cylinder with a hot sphere and a dense rod off the axis, in voxels."""
     z, y, x = np.indices(dims)
     cz, cy, cx = (d / 2 for d in dims)
     body = ((x - cx) ** 2 + (y - cy) ** 2 <= (0.35 * dims[2]) ** 2) & (
         np.abs(z - cz) <= 0.3 * dims[0]
     )
-    hot = (x - cx - _SPHERE_OFFSET) ** 2 + (y - cy) ** 2 + (
-        z - cz
-    ) ** 2 <= _SPHERE_RADIUS_SQ
+    hot = (
+        (x - cx - _SPHERE_DX) ** 2
+        + (y - cy - _SPHERE_DY) ** 2
+        + (z - cz - _SPHERE_DZ) ** 2
+    ) <= _SPHERE_RADIUS_SQ
+    rod = (
+        (x - cx - _ROD_OFFSET[0]) ** 2 + (y - cy - _ROD_OFFSET[1]) ** 2
+    ) <= _ROD_RADIUS_SQ
     activity = np.where(body, 1.0, 0.0) + np.where(hot, 4.0, 0.0)
     mu = np.where(body, 0.15, 0.0)
+    mu = np.where(body & rod, 0.30, mu)  # dense rod, off-centre and asymmetric
     return activity.astype(np.float32), mu.astype(np.float32)
 
 
@@ -225,7 +240,10 @@ def test_simind_in_template_geometry_matches_spectub(tmp_path, direction):
 
 def test_simind_non_circular_orbit_matches_spectub(tmp_path):
     angles = np.linspace(0, 2 * np.pi, _VIEWS, endpoint=False)
-    radii = 250 + 30 * np.cos(2 * angles)  # 220-280 mm
+    # Period 360 degrees with no symmetry about 0 or 180 degrees, so a reversed
+    # or offset .cor order changes the radii. The 220 mm minimum is far outside
+    # the body (at most 0.35 * _N * _VOXEL mm from the axis).
+    radii = 250 + 30 * np.cos(angles - 0.7)  # 220-280 mm
     activity, mu = _phantom()
     inputs = (activity, mu, _ISOTROPIC)
     correlation, centre_gap = _simulate_and_compare(
