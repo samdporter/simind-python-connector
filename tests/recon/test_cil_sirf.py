@@ -40,7 +40,7 @@ def _fresh(objectives, full_additive):
 @pytest.mark.parametrize("mode", ["staggered", "sequential"])
 @pytest.mark.parametrize("num_subsets", [1, 3])
 def test_set_subset_additive_matches_freshly_built_objectives(
-    sirf_scene, num_subsets, mode, monkeypatch
+    sirf_scene, num_subsets, mode, monkeypatch, tmp_path
 ):
     import sirf.STIR as sirf
     from sirf.contrib.partitioner import partitioner
@@ -63,6 +63,7 @@ def test_set_subset_additive_matches_freshly_built_objectives(
         return partition_indices(num_batches, indices, *args, **kwargs)
 
     monkeypatch.setattr(partitioner, "partition_indices", recording_partition_indices)
+    monkeypatch.chdir(tmp_path)
     sirf.AcquisitionData.set_storage_scheme("file")
     try:
         file_measured = measured.clone()

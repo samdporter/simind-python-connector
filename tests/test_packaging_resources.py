@@ -167,3 +167,13 @@ def test_built_sdist_ships_source_payload_and_excludes_generated_output(built_ar
 
     assert SDIST_REQUIRED <= names
     _assert_no_forbidden_sdist_paths(names)
+
+
+@pytest.mark.slow
+def test_built_sdist_includes_complete_egg_info_metadata(built_archives):
+    _, sdist = built_archives
+    names = _sdist_names(sdist)
+
+    for name in names:
+        if name.endswith(".egg-info/SOURCES.txt"):
+            assert name.removesuffix("SOURCES.txt") + "PKG-INFO" in names, name
