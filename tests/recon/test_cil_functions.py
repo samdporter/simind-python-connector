@@ -1,5 +1,4 @@
 import re
-import sys
 import types
 
 import numpy as np
@@ -51,33 +50,26 @@ def test_refresh_without_the_private_svrg_method_names_the_cil_version():
         refresh_stochastic_state(_NoRefresh(), "x")
 
 
-@pytest.mark.requires_cil
-@pytest.mark.requires_sirf
-def test_set_subset_additive_clamps_to_eta_floor(monkeypatch):
-    from simind_python_connector.recon.cil import SubsetObjectives, set_subset_additive
+@pytest.fixture
+def fake_subset_dependencies(monkeypatch):
+    from simind_python_connector.recon import cil as cil_module
 
     class _FakeKL:
         def __init__(self, b, eta):
             self.b = b
             self.eta = eta
 
-    fake_sirf_stir = types.ModuleType("sirf.STIR")
-    fake_sirf_stir.AcquisitionData = types.SimpleNamespace(
-        set_storage_scheme=lambda scheme: None
+    schemes = []
+    acquisition_data = types.SimpleNamespace(set_storage_scheme=schemes.append)
+    monkeypatch.setattr(
+        cil_module, "_subset_additive_dependencies", lambda: (acquisition_data, _FakeKL)
     )
-    fake_sirf = types.ModuleType("sirf")
-    fake_sirf.STIR = fake_sirf_stir
-    fake_cil_functions = types.ModuleType("cil.optimisation.functions")
-    fake_cil_functions.KullbackLeibler = _FakeKL
+    return schemes
 
-    for name, mod in (
-        ("sirf", fake_sirf),
-        ("sirf.STIR", fake_sirf_stir),
-        ("cil", types.ModuleType("cil")),
-        ("cil.optimisation", types.ModuleType("cil.optimisation")),
-        ("cil.optimisation.functions", fake_cil_functions),
-    ):
-        monkeypatch.setitem(sys.modules, name, mod)
+
+@pytest.mark.unit
+def test_set_subset_additive_clamps_to_eta_floor(fake_subset_dependencies):
+    from simind_python_connector.recon.cil import SubsetObjectives, set_subset_additive
 
     data = [FakeData(np.ones((1, 1, 3)))]
     objectives = SubsetObjectives(
@@ -94,6 +86,7 @@ def test_set_subset_additive_clamps_to_eta_floor(monkeypatch):
     )
 
     set_subset_additive(objectives, additive, eta_floor=0.25)
+    assert fake_subset_dependencies == ["memory", "memory"]
     np.testing.assert_allclose(
         objectives.functions[0].function.eta.as_array(), [[[0.25, 0.25, 0.5]]]
     )
@@ -108,31 +101,10 @@ def test_linear_model_operator_reports_is_linear():
 
 
 @pytest.mark.unit
-def test_set_subset_additive_updates_block_function_and_checks_length(monkeypatch):
+def test_set_subset_additive_updates_block_function_and_checks_length(
+    fake_subset_dependencies,
+):
     from simind_python_connector.recon.cil import SubsetObjectives, set_subset_additive
-
-    class _FakeKL:
-        def __init__(self, b, eta):
-            self.b = b
-            self.eta = eta
-
-    fake_sirf_stir = types.ModuleType("sirf.STIR")
-    fake_sirf_stir.AcquisitionData = types.SimpleNamespace(
-        set_storage_scheme=lambda scheme: None
-    )
-    fake_sirf = types.ModuleType("sirf")
-    fake_sirf.STIR = fake_sirf_stir
-    fake_cil_functions = types.ModuleType("cil.optimisation.functions")
-    fake_cil_functions.KullbackLeibler = _FakeKL
-
-    for name, mod in (
-        ("sirf", fake_sirf),
-        ("sirf.STIR", fake_sirf_stir),
-        ("cil", types.ModuleType("cil")),
-        ("cil.optimisation", types.ModuleType("cil.optimisation")),
-        ("cil.optimisation.functions", fake_cil_functions),
-    ):
-        monkeypatch.setitem(sys.modules, name, mod)
 
     objectives = SubsetObjectives(
         functions=[
@@ -156,3 +128,4 @@ def test_set_subset_additive_updates_block_function_and_checks_length(monkeypatc
     wrong_block = types.SimpleNamespace(functions=(None,))
     with pytest.raises(ValueError, match="1 blocks, expected 2"):
         set_subset_additive(objectives, additive, block_function=wrong_block)
+    assert fake_subset_dependencies == ["memory"]
