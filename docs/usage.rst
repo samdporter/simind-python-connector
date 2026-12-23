@@ -205,10 +205,12 @@ Runtime Control
 - Leave Index 83 at zero to control scatter order, including primary-only
   runs (``SC=0``). An energy cutoff sets the maximum scatter order to 10
   (SIMIND v9 manual, pp. 21–22).
-- For SCATTWIN, use ``CA=0`` for totals only or ``CA=2`` for primary and
-  scatter images on both versions. With ``CA=1``, v8 also writes scatter,
-  so the connector can derive primary for order-0 windows. V9 writes only
-  total and air images in this mode.
+- ``CA`` selects SCATTWIN output files. ``0`` writes ``tot`` only by default.
+  In tested V8 builds, ``1`` writes ``air``, ``tot``, ``sca`` and ``2`` also writes
+  ``pri``. In tested V9 builds, ``1`` writes ``air`` and ``tot`` and ``2`` also writes
+  ``pri``, ``sca`` and ``ai2``. For order-0 windows the connector derives a missing
+  component from ``tot_wN - sca_wN`` or ``tot_wN - pri_wN`` when possible.
+  See the SIMIND v9 manual, p. 66, and :ref:`simind-version-compatibility`.
 - ``RuntimeOperator`` passes per-run switch overrides and an optional
   ``orbit_file`` (which must be an existing regular file):
 

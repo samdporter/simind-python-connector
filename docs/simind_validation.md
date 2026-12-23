@@ -1,11 +1,17 @@
 # SIMIND validation
 
-The release tables below cover SIMIND v8 on Linux. V8 remains the default.
+SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
+Projection corruption has been observed with certain V9 builds, including the
+macOS ARM64 V9.1 beta MPI executable dated 22 December 2026. Validate the
+installed executable and execution mode with the extended-source spatial check
+described in {doc}`testing` before quantitative use.
 
-## SIMIND v9.0 on Linux
+The release tables below cover SIMIND v8 on Linux.
+
+## SIMIND v9 on Linux
 
 The Intel builds dated 8 October and 15 December 2026 crashed in four SCATTWIN
-smoke tests. The 23 December build completed all four and passed 15 connector
+smoke tests. The 23 December V9.1 beta Intel build completed all four and passed 15 connector
 regression tests. It also passed the voxel-centring checks on both detector axes.
 These results apply to the tested builds.
 

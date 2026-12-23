@@ -509,7 +509,7 @@ def test_v9_voxel_center_offsets_apply_only_to_saved_config_and_do_not_accumulat
     connector.run()
     connector.run()
 
-    expected = (0.6, -0.3, 0.742, -0.642, True, True)
+    expected = (0.6, -0.3, 0.521, -0.421, True, True)
     exported = connector.config_for_export()
     assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
         expected[:4]
@@ -4100,3 +4100,195 @@ def test_target_photons_adaptor_rejects_conflicting_photon_multiplier(tmp_path: 
         target_photons_per_projection=100_000,
     )
     assert adaptor.python_connector.target_photons_per_projection == 100_000
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "version,enabled,phantom,shift,orientation,expected",
+    [
+        (9, True, -1, 0.0, 0, (0.5, -0.5, 0.2, -0.2)),
+        (8, True, -1, 0.0, 0, (0.0, 0.0, 0.0, 0.0)),
+        (9, False, -1, 0.0, 0, (0.0, 0.0, 0.0, 0.0)),
+        (9, True, 2, 0.0, 0, (0.5, -0.5, 0.0, 0.0)),
+        (9, True, -1, 0.1, 0, (0.1, 0.0, 0.2, -0.2)),
+        (9, True, -1, 0.0, 1, (0.0, 0.0, 0.0, 0.0)),
+    ],
+)
+def test_config_map_centring_preserves_manual_shifts(
+    tmp_path, version, enabled, phantom, shift, orientation, expected
+):
+    connector = SimindPythonConnector(
+        get("Example.yaml"),
+        tmp_path,
+        "raw",
+        simind_version=version,
+        center_config_voxel_maps=enabled,
+    )
+    config = connector.get_config()
+    for index, value in (
+        (14, phantom),
+        (15, -1),
+        (31, 0.4),
+        (32, orientation),
+        (17, shift),
+    ):
+        config.set_value(index, value)
+    config.set_flag(11, True)
+    connector.add_runtime_switch("PX", 0.5)
+    for _ in range(2):
+        exported = connector.config_for_export()
+        assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+            expected
+        )
+    assert tuple(config.get_value(i) for i in (17, 18, 36, 37)) == (shift, 0, 0, 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "version,code,expected",
+    [
+        (9, -5, (0.4, -0.4, 0.2, -0.2)),
+        (8, -5, (0, 0, 0, 0)),
+        (9, -2, (0, 0, 0, 0)),
+    ],
+)
+def test_code_library_map_centring(tmp_path, version, code, expected):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "library", simind_version=version
+    )
+    connector._phantom_mode = "library"
+    config = connector.get_config()
+    for index, value in ((14, code), (15, code), (31, 0.4)):
+        config.set_value(index, value)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        expected
+    )
+    assert tuple(config.get_value(i) for i in (17, 18, 36, 37)) == (0, 0, 0, 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "code,name,pitch",
+    [(-2, "vox_man", 0.34), (-3, "vox_brn", 0.15), (-4, "vox_man3", 0.34)],
+)
+def test_named_library_map_centring(tmp_path, code, name, pitch):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "library", simind_version=9
+    )
+    connector._phantom_mode = "library"
+    config = connector.get_config()
+    config.set_flag(11, True)
+    for index, value in ((14, code), (15, code), (31, pitch)):
+        config.set_value(index, value)
+    for slot in (5, 6):
+        config.set_data_file(slot, name)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        (pitch, -pitch, pitch / 2, -pitch / 2)
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "density_code,source_code,expected",
+    [
+        (-1, 2, (0, 0, 0.2, -0.2)),
+        (2, -1, (0.4, -0.4, 0, 0)),
+        (-5, -5, (0.4, -0.4, 0.2, -0.2)),
+        (2, 5, (0, 0, 0, 0)),
+    ],
+)
+def test_raw_map_components_use_default_source_pitch(
+    tmp_path, density_code, source_code, expected
+):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "raw", simind_version=9
+    )
+    config = connector.get_config()
+    config.set_flag(11, True)
+    for index, value in (
+        (14, density_code),
+        (15, source_code),
+        (31, 0.4),
+        (3, 1.5),
+        (79, 10),
+    ):
+        config.set_value(index, value)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        expected
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("manual", ["density", "pixel_units"])
+def test_raw_map_preserves_component_overrides(tmp_path, manual):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "raw", simind_version=9
+    )
+    config = connector.get_config()
+    config.set_flag(11, True)
+    for index, value in ((14, -1), (15, -1), (31, 0.4)):
+        config.set_value(index, value)
+    if manual == "density":
+        config.set_value(36, 0.1)
+        expected = (0.4, -0.4, 0.1, 0)
+    else:
+        connector.add_runtime_switch("PU", True)
+        expected = (0, 0, 0.2, -0.2)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        expected
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode", ["voxel", "library"])
+def test_managed_maps_preserve_pixel_unit_source_coordinates(tmp_path, mode):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "managed", simind_version=9
+    )
+    config = connector.get_config()
+    config.set_flag(11, True)
+    for index, value in ((14, -5), (15, -5), (31, 0.4), (17, 12), (18, 13)):
+        config.set_value(index, value)
+    connector._phantom_mode = mode
+    connector.add_runtime_switch("PU", True)
+    with pytest.warns(UserWarning, match="source shifts are in pixel units"):
+        exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        (12, 13, 0.2, -0.2)
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "density_code,source_code,expected",
+    [
+        (2, -1, (0.4, -0.4, 0.1, -0.1)),
+        (-1, 5, (0.1, -0.1, 0.2, -0.2)),
+    ],
+)
+def test_managed_voxel_centres_only_current_map_components(
+    tmp_path, density_code, source_code, expected
+):
+    connector = SimindPythonConnector(
+        get("Example.yaml"), tmp_path, "mixed", simind_version=9
+    )
+    source = np.ones((3, 3, 3), dtype=np.float32)
+    connector.configure_voxel_phantom(source, source, 4, mu_map_type="density")
+    config = connector.get_config()
+    config.set_flag(11, True)
+    for index, value in ((14, density_code), (15, source_code)):
+        connector.add_config_value(index, value)
+    if density_code == 2:
+        config.set_value(36, 0.1)
+        config.set_value(37, -0.1)
+    else:
+        config.set_value(17, 0.1)
+        config.set_value(18, -0.1)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        expected
+    )

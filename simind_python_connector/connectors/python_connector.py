@@ -315,6 +315,7 @@ class SimindPythonConnector(BaseConnector):
         simind_version: Optional[int] = None,
         *,
         target_photons_per_projection: Optional[int] = None,
+        center_config_voxel_maps: bool = True,
     ) -> None:
         """Initialize a SIMIND connector.
 
@@ -331,6 +332,9 @@ class SimindPythonConnector(BaseConnector):
                 increases ``int16`` source-map dynamic range/precision: leave
                 ``NN = 1`` and raise ``quantization_scale`` up to ``1.0`` first,
                 and only raise ``NN > 1`` once ``quantization_scale == 1.0``.
+            center_config_voxel_maps: Centre unshifted v9 configuration-defined
+                voxel maps. Set False to preserve all raw configuration shifts,
+                including explicit zero shifts.
             simind_version: Target SIMIND major version (8 or 9); defaults to
                 the ``SIMIND_VERSION`` environment variable or ``8``.
             target_photons_per_projection: Optional positive integer specifying
@@ -394,6 +398,7 @@ class SimindPythonConnector(BaseConnector):
         self._last_photon_multiplier: Optional[int] = None
         self._last_effective_quantization_scale: Optional[float] = None
 
+        self.center_config_voxel_maps = center_config_voxel_maps
         self.config = self._initialize_config(config_source)
         self.runtime_switches = RuntimeSwitches()
         self.executor = SimindExecutor()
@@ -1101,16 +1106,83 @@ class SimindPythonConnector(BaseConnector):
                     UserWarning,
                     stacklevel=3,
                 )
-        if self.simind_version == 9 and self._phantom_mode == "voxel":
-            source_pixel_cm = float(switches.get("PX", self.config.get_value(31)))
-            density_pixel_cm = float(self.config.get_value(31))
-            return (
-                (17, source_pixel_cm),
-                (18, -source_pixel_cm),
-                (36, density_pixel_cm),
-                (37, -density_pixel_cm),
+        if self.simind_version != 9:
+            return ()
+
+        def is_map(code: float, slot: int) -> bool:
+            if code in (-1, -5):
+                return True
+            names = {-2: "vox_man", -3: "vox_brn", -4: "vox_man3"}
+            if code not in names:
+                return False
+            try:
+                return Path(self.config.get_data_file(slot)).stem.lower() == names[code]
+            except (KeyError, TypeError, ValueError):
+                return False
+
+        default_orientation = (
+            self.config.get_value(32) == 0
+            and switches.get("DI", 0) == 0
+            and switches.get("OR") is None
+        )
+        if self._phantom_mode == "voxel":
+            # Config values can be changed after configure_voxel_phantom().
+            # Only map components need the voxel-coordinate correction.
+            source_map = is_map(self.config.get_value(15), 6)
+            density_map = is_map(self.config.get_value(14), 5)
+        elif self._phantom_mode == "library" and default_orientation:
+            source_map = is_map(self.config.get_value(15), 6)
+            density_map = is_map(self.config.get_value(14), 5)
+        elif (
+            self._phantom_mode is None
+            and self.center_config_voxel_maps
+            and default_orientation
+        ):
+            # Preserve each component's explicit shifts independently.
+            source_map = (
+                is_map(self.config.get_value(15), 6)
+                and all(self.config.get_value(i) == 0 for i in (16, 17, 18))
+                and switches.get("PU") is None
             )
-        return ()
+            density_map = is_map(self.config.get_value(14), 5) and all(
+                self.config.get_value(i) == 0 for i in (36, 37, 39)
+            )
+        else:
+            return ()
+
+        if source_map and switches.get("PU") is not None:
+            # /PU changes source coordinates to pixel units. Preserve the
+            # caller's coordinates and continue centring the density map.
+            warnings.warn(
+                "With /PU, source shifts are in pixel units and must be set "
+                "by the caller. The connector leaves them unchanged.",
+                UserWarning,
+                stacklevel=3,
+            )
+            source_map = False
+
+        offsets = []
+        if source_map:
+            try:
+                if "PX" in switches:
+                    source_pixel_cm = float(switches["PX"])
+                else:
+                    # SIMIND defaults the source pixel size to Index 31.
+                    source_pixel_cm = float(self.config.get_value(31))
+            except (TypeError, ValueError, ZeroDivisionError):
+                source_pixel_cm = 0.0
+            if math.isfinite(source_pixel_cm) and source_pixel_cm > 0:
+                offsets.extend(((17, source_pixel_cm), (18, -source_pixel_cm)))
+        if density_map and (self._phantom_mode == "voxel" or self.config.get_flag(11)):
+            try:
+                density_pixel_cm = 0.5 * float(self.config.get_value(31))
+            except (TypeError, ValueError):
+                density_pixel_cm = 0.0
+            # v9 density maps need a half-pixel shift for mirror-symmetric
+            # attenuation. The source map uses its full pixel size.
+            if math.isfinite(density_pixel_cm) and density_pixel_cm > 0:
+                offsets.extend(((36, density_pixel_cm), (37, -density_pixel_cm)))
+        return tuple(offsets)
 
     def _offset_config(
         self, offsets: tuple[tuple[int, float], ...]

@@ -10,6 +10,10 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 2.2.0 - 2026-12-23
 ------------------
 
+- Adjust v9 voxel density centring to half the density pixel size. Apply
+  centring to supported library and configuration-defined maps, preserving
+  existing raw component shifts. Set ``center_config_voxel_maps=False`` to keep
+  raw shifts unchanged.
 - Simulate Y-90 bremsstrahlung with the bundled spectrum and optional beta transport.
 - Combine user-supplied spectra and activity maps for decay chains such as Ac-225.
 - Set an approximate photon budget per view with ``target_photons_per_projection``.

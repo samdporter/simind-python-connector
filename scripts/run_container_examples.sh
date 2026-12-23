@@ -167,10 +167,9 @@ run_service() {
     shift
     local command="$*"
     local compose_args=(run --rm)
-    local simind_env_args=()
     if [[ "$SIMIND_AVAILABLE" -eq 1 ]]; then
         local container_bin="/workspace/${SIMIND_PATH#$ROOT_DIR/}"
-        simind_env_args+=(
+        compose_args+=(
             -e "SIMIND_BIN=$container_bin"
             -e "SIMIND_SMC_DIR=$(dirname "$container_bin")/smc_dir/"
             -e "SIMIND_DATA_DIR=$(dirname "$container_bin")/smc_dir/"
@@ -184,10 +183,10 @@ run_service() {
     echo "[$service] $command"
     if [[ -n "$DOCKER_PLATFORM" ]]; then
         DOCKER_DEFAULT_PLATFORM="$DOCKER_PLATFORM" docker compose -f "$COMPOSE_FILE" \
-            "${compose_args[@]}" "${simind_env_args[@]}" "$service" bash -lc "$command"
+            "${compose_args[@]}" "$service" bash -lc "$command"
     else
         docker compose -f "$COMPOSE_FILE" \
-            "${compose_args[@]}" "${simind_env_args[@]}" "$service" bash -lc "$command"
+            "${compose_args[@]}" "$service" bash -lc "$command"
     fi
 }
 

@@ -17,9 +17,14 @@ from typing import Any, Callable, Optional, Sequence, Union
 import numpy as np
 
 from simind_python_connector.connectors.python_connector import ProjectionResult
+from simind_python_connector.core.config import RuntimeSwitches
 from simind_python_connector.core.types import ScoringRoutine
 from simind_python_connector.data import data_path
 from simind_python_connector.utils.interfile import normalise_key
+from simind_python_connector.utils.simind_utils import (
+    validate_energy_window_prefix,
+    validate_energy_windows,
+)
 
 
 _VALID_SPECTRUM_MODES = ("continuous", "discrete")
@@ -648,24 +653,59 @@ def configure_simind_spectrum(
 
     Set Index 83 to zero so SIMIND preserves the requested scatter order.
     """
+    core = _unwrap_connector(connector)
+    config = core.get_config()
     if len(window_low_kev) == 0 or len(window_low_kev) != len(window_high_kev):
         raise ValueError(
             "window_low_kev and window_high_kev must be non-empty and equal length"
         )
-    core = _unwrap_connector(connector)
-    config = core.get_config()
+    lows, highs, orders = validate_energy_windows(
+        window_low_kev, window_high_kev, [0] * len(window_low_kev)
+    )
+    core._validate_output_prefix(core.output_prefix)
+    validate_energy_window_prefix(core.output_prefix)
+    prefix = isd_prefix or spectrum.name
+    if (
+        not isinstance(prefix, str)
+        or not prefix
+        or prefix in (".", "..")
+        or any(c in prefix for c in ("/", "\\", ":", "\0"))
+        or any(c.isspace() for c in prefix)
+    ):
+        raise ValueError("isd_prefix or spectrum.name must be a simple file stem")
+    try:
+        ref_energy = (
+            lows[0] / 2.0 + highs[0] / 2.0
+            if energy_kev is None
+            else abs(float(energy_kev))
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("energy_kev must be finite and non-zero") from exc
+    if not math.isfinite(ref_energy) or ref_energy <= 0.0:
+        raise ValueError("energy_kev must be finite and non-zero")
+    thickness = None
+    if backscatter_cm is not None:
+        try:
+            thickness = float(backscatter_cm)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("backscatter_cm must be finite and >= 0") from exc
+        if not math.isfinite(thickness) or thickness < 0.0:
+            raise ValueError(
+                f"backscatter_cm must be finite and >= 0, got {backscatter_cm!r}"
+            )
+    # Validate switches before writing an existing spectrum or changing config.
+    switches = RuntimeSwitches()
+    switches.set_switch("FI", prefix)
+    if collimator is not None:
+        switches.set_switch("CC", collimator)
+
     if len(config.data) < 84:
         # Short SMCs omit trailing zero-valued indices, which SIMIND's writer
         # already pads. Materialize the slots for the cutoff and scoring routine.
         config.data.extend([0.0] * (84 - len(config.data)))
-    prefix = isd_prefix or spectrum.name
     isd_path = Path(core.output_dir) / f"{prefix}.isd"
     spectrum.write_isd(isd_path)
 
-    if energy_kev is None:
-        ref_energy = 0.5 * (float(window_low_kev[0]) + float(window_high_kev[0]))
-    else:
-        ref_energy = abs(float(energy_kev))
     connector.add_runtime_switch("FI", prefix)
     connector.add_config_value(1, -ref_energy)
     connector.add_config_value(83, 0.0)
@@ -677,20 +717,11 @@ def configure_simind_spectrum(
         routine == ScoringRoutine.PENETRATE.value
         or getattr(connector, "_scoring_routine", None) is ScoringRoutine.PENETRATE
     ):
-        connector.add_config_value(21, float(window_low_kev[0]))
-        connector.add_config_value(20, float(window_high_kev[0]))
-    connector.set_energy_windows(
-        [float(v) for v in window_low_kev],
-        [float(v) for v in window_high_kev],
-        [0] * len(window_low_kev),
-    )
+        connector.add_config_value(21, lows[0])
+        connector.add_config_value(20, highs[0])
+    connector.set_energy_windows(lows, highs, orders)
 
-    if backscatter_cm is not None:
-        thickness = float(backscatter_cm)
-        if not math.isfinite(thickness) or thickness < 0.0:
-            raise ValueError(
-                f"backscatter_cm must be finite and >= 0, got {backscatter_cm!r}"
-            )
+    if thickness is not None:
         config.set_value(11, thickness)
         config.set_flag(7, thickness > 0.0)
 
@@ -996,8 +1027,8 @@ def build_bremsstrahlung_spectrum(
         metadata={
             "component": component,
             "ib_scale": float(ib_scale),
-            "eb_yield": eb,
-            "ib_yield": ib,
+            "eb_yield": eb if component != "ib" else np.zeros_like(eb),
+            "ib_yield": ib if component != "eb" else np.zeros_like(ib),
         },
     )
     return spec.truncate(min_energy_kev=min_energy_kev, max_energy_kev=max_energy_kev)

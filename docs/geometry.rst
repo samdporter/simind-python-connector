@@ -70,6 +70,24 @@ order—SIRF from ``voxel_sizes()``, STIR from 1-based ``get_grid_spacing()``
 
 - **Axis centring**: SIMIND centres the phantom on the rotation axis, so source
   and mu-map images must be centred on the axis (as SIRF/STIR SPECT images are).
+  With the default map orientation, the map columns and rows correspond to
+  SIMIND's y and z axes. Index 31 gives the density pixel size in cm. The
+  source pixel size defaults to Index 31 and can be overridden with ``/PX``.
+
+  The connector translates between the array and SIMIND map conventions
+  before projection. It previously applied a one-pixel correction to each
+  map. On the tested build, this displaced the density map relative to the
+  source and gave different primary counts for physically mirrored setups.
+  The test used the 23 December 2026 Linux build and ran without STIR. It
+  does not establish a defect in SIMIND itself.
+
+  For v9, the connector adds source shifts of (+PX, −PX) cm to indices
+  17 and 18 and density shifts of (+Index31/2, −Index31/2) cm to indices
+  36 and 37. The v8 behaviour is unchanged. For configuration-defined
+  maps with default orientation, each component with an existing nonzero
+  shift is left unchanged. Set ``center_config_voxel_maps=False`` to preserve
+  explicit zero shifts too. When ``/PU`` is used, source shifts are in pixel
+  units and must be set by the caller. The connector leaves them unchanged.
 - **Voxel shape**: Slice thickness may differ from in-plane pixel size (set via
   ``TH`` and ``PX``), but in-plane pixels must be square because Index 31 and
   ``PX`` take a single value. Slices themselves can be non-square: columns

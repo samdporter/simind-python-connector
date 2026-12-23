@@ -10,7 +10,7 @@ Install the package (add `[examples]` for plotting dependencies):
 pip install simind-python-connector
 ```
 
-Download [SIMIND and its manual](https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads) separately. Use the matching `smc_dir` and keep the trailing slash. This example uses the tested Linux v9.0 Intel build from 23 December 2026.
+Download [SIMIND and its manual](https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads) separately. Use the matching `smc_dir` and keep the trailing slash. This example uses the tested Linux V9.1 beta Intel build from 23 December 2026.
 
 ```bash
 export SIMIND_BIN=/path/to/simind-v9/simind

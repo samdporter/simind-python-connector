@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -347,3 +348,82 @@ class TestDataDrivenTablesAndDecayChain:
         assert conn.config.get_value(83) == pytest.approx(0.0)
         assert conn.config.get_value(11) == pytest.approx(8.0)
         assert conn.config.get_flag(7) is True
+
+
+@pytest.mark.parametrize("component", ["eb", "ib", "ebib"])
+def test_bremsstrahlung_component_metadata_matches_selected_spectrum(component):
+    spec = physics.build_bremsstrahlung_spectrum(
+        physics.load_bremsstrahlung_table("y90_bremsstrahlung.json"), component
+    )
+    eb, ib = spec.metadata["eb_yield"], spec.metadata["ib_yield"]
+    np.testing.assert_allclose(spec.yields_per_decay, eb + ib)
+    if component == "eb":
+        assert np.all(ib == 0)
+    elif component == "ib":
+        assert np.all(eb == 0)
+    else:
+        assert np.any(eb > 0) and np.any(ib > 0)
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        {"isd_prefix": "../escaped"},
+        {"isd_prefix": "sub/file"},
+        {"isd_prefix": "sub\\file"},
+        {"window_low_kev": [250.0]},
+        {"window_high_kev": [float("nan")]},
+        {"energy_kev": float("nan")},
+        {"energy_kev": 0.0},
+        {"backscatter_cm": float("inf")},
+        {"collimator": "invalid/path"},
+    ],
+)
+def test_invalid_spectrum_configuration_preserves_files_and_config(tmp_path, bad_args):
+    output = tmp_path / "out"
+    conn = SimindPythonConnector(configs.get("AnyScan.yaml"), output, "test")
+    spec = physics.EmissionSpectrum("existing", [100.0], [1.0])
+    (output / "existing.isd").write_text("old spectrum")
+    (output / "test.win").write_text("old window")
+    (tmp_path / "escaped.isd").write_text("outside")
+    old_config = copy.deepcopy(conn.config.__dict__)
+    old_switches = conn.runtime_switches.switches.copy()
+    kwargs = dict(window_low_kev=[75.0], window_high_kev=[225.0])
+    kwargs.update(bad_args)
+    with pytest.raises(ValueError):
+        physics.configure_simind_spectrum(conn, spec, **kwargs)
+    assert conn.config.__dict__ == old_config
+    assert conn.runtime_switches.switches == old_switches
+    assert (output / "existing.isd").read_text() == "old spectrum"
+    assert (output / "test.win").read_text() == "old window"
+    assert (tmp_path / "escaped.isd").read_text() == "outside"
+    assert {p.name for p in output.iterdir()} == {"existing.isd", "test.win"}
+
+
+def test_invalid_spectrum_name_cannot_escape_output_dir(tmp_path):
+    output = tmp_path / "out"
+    conn = SimindPythonConnector(configs.get("AnyScan.yaml"), output, "test")
+    spec = physics.EmissionSpectrum("../escaped", [100.0], [1.0])
+    with pytest.raises(ValueError, match="simple file stem"):
+        physics.configure_simind_spectrum(
+            conn, spec, window_low_kev=[75.0], window_high_kev=[225.0]
+        )
+    assert not (tmp_path / "escaped.isd").exists()
+
+
+def test_configure_spectrum_accepts_numpy_windows_and_signed_energy(tmp_path):
+    conn = SimindPythonConnector(configs.get("AnyScan.yaml"), tmp_path, "test")
+    spec = physics.EmissionSpectrum("spectrum", [140.0], [1.0])
+    path = physics.configure_simind_spectrum(
+        conn,
+        spec,
+        window_low_kev=np.array([120.0, 150.0]),
+        window_high_kev=np.array([145.0, 180.0]),
+        energy_kev=-140.0,
+    )
+    assert path == tmp_path / "spectrum.isd"
+    assert conn.config.get_value(1) == -140.0
+    assert (tmp_path / "test.win").read_text().splitlines() == [
+        "120.0,145.0,0",
+        "150.0,180.0,0",
+    ]

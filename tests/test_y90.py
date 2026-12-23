@@ -22,6 +22,12 @@ pytestmark = pytest.mark.unit
 
 
 class TestY90Spectrum:
+    @pytest.mark.parametrize("component,ib_fraction", [("eb", 0.0), ("ib", 1.0)])
+    def test_single_component_yields_and_fraction(self, component, ib_fraction):
+        spec = y90.build_y90_spectrum(component)
+        np.testing.assert_allclose(spec.total_yield, spec.eb_yield + spec.ib_yield)
+        assert spec.ib_fraction_in_window(75.0, 225.0) == pytest.approx(ib_fraction)
+
     def test_ebib_eb_ib_yields_above_30_kev(self):
         eb = y90.build_y90_spectrum("eb")
         ib = y90.build_y90_spectrum("ib")

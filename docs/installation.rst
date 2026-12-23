@@ -48,6 +48,67 @@ This connector is independent of Lund University. SIMIND is licensed separately.
 Download the `SIMIND executable and manual <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_
 from Lund University. Use the executable and ``smc_dir`` from the same build.
 
+.. _simind-version-compatibility:
+
+SIMIND version compatibility
+----------------------------
+
+SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
+Both versions can be used through the Python, STIR and SIRF interfaces.
+
+Users should select the ``simind_version`` corresponding to their installed
+executable. The connector applies version-specific voxel centring corrections
+and preserves user-selected SIMIND runtime switches.
+
+.. list-table:: Version differences
+   :header-rows: 1
+   :widths: 24 38 38
+
+   * - Setting
+     - V8
+     - V9
+   * - Voxel centring
+     - Default geometry
+     - Version-specific source and density offsets
+   * - Voxel orientation
+     - Non-default orientation can misalign connector geometry
+     - Requires ``DI=0``, Index 32 = 0 and no ``OR`` override
+   * - SCATTWIN ``CA=1``
+     - Total, air and scatter
+     - Total and air
+   * - SCATTWIN ``CA=2``
+     - Total, air, primary and scatter
+     - Total, air, primary, scatter and ``ai2``
+
+The table describes native outputs from the tested builds. For order-0 windows
+the connector can derive a missing component from the available components.
+Use ``CA=2`` to request native primary output. See :doc:`usage` for details.
+
+Projection corruption has been observed with certain SIMIND V9 builds,
+including the macOS ARM64 V9.1 beta MPI executable. Simulations may complete
+successfully while producing incorrect projection distributions. Users should
+validate their installed executable and execution mode using an extended source
+before quantitative use.
+
+The affected macOS ARM64 V9.1 beta MPI build was dated 22 December 2026.
+
+.. warning::
+
+   Earlier V9 Linux Intel builds could abort or exit normally with corrupted
+   SCATTWIN projections. The 23 December build passed the recorded smoke
+   checks. See :doc:`simind_validation` for the recorded checks.
+
+The connector does not automatically substitute simulation engines or override
+the selected execution mode. Run the spatial check described in :doc:`testing`
+for the installed executable. MPI users should also select the matching MPI
+binary and run the MPI check.
+
+Runtime Environment and v8/v9 Setup
+-----------------------------------
+
+Pair the SIMIND executable with the ``smc_dir`` data directory from the same
+release:
+
 - ``SIMIND_BIN``: path to the serial ``simind`` executable (otherwise the
   connector searches for ``simind`` on ``PATH``).
 - ``SIMIND_MPI_BIN``: optional path to ``simind_mpi`` for MPI runs; when unset,
@@ -59,7 +120,7 @@ from Lund University. Use the executable and ``smc_dir`` from the same build.
   explicit ``simind_version`` argument on a connector or adaptor overrides this
   variable.
 
-For a new Linux installation using the tested v9.0 Intel build:
+For a new Linux installation using the tested V9.1 beta Intel build:
 
 .. code-block:: bash
 
@@ -73,12 +134,6 @@ For v8, change all paths above to your v8 installation and set
 ``SIMIND_VERSION=8``. This setting controls :doc:`voxel centring <geometry>`.
 It does not select or detect the executable.
 
-.. warning::
-
-   For Linux SCATTWIN, use the v9.0 Intel build dated 23 December 2026 or
-   fall back to v8. Earlier v9 builds could crash or silently corrupt
-   projections. Check the compile date near the end of the ``.res`` file.
-   See :doc:`simind_validation` for the tests we ran.
 
 Repo/Docker Layout
 ------------------
