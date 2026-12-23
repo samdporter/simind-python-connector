@@ -6,6 +6,7 @@ import tempfile
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -3031,12 +3032,18 @@ def test_python_connector_accepts_integral_scoring_values(
 
 
 @pytest.mark.unit
-def test_python_connector_short_config_defaults_scoring_to_dummy(tmp_path: Path):
+@pytest.mark.parametrize("value_count", [82, 83])
+def test_python_connector_short_config_defaults_scoring_to_dummy(
+    tmp_path: Path, value_count: int
+):
     short_smc = _write_smc_with_basic_value_count(
-        get("input.smc"), tmp_path / "short.smc", 83
+        get("input.smc"), tmp_path / "short.smc", value_count
     )
     connector = SimindPythonConnector(
-        config_source=short_smc, output_dir=tmp_path, output_prefix="case01"
+        config_source=short_smc,
+        output_dir=tmp_path,
+        output_prefix="case01",
+        simind_version=8,
     )
     with pytest.raises(IndexError):
         connector.get_config().get_value("scoring_routine")  # genuinely absent
@@ -3868,3 +3875,221 @@ def test_python_connector_warns_for_persistent_nn_switch_with_voxel_phantom(
 
     with pytest.warns(UserWarning, match="quantization_scale"):
         connector.run()
+
+
+@pytest.mark.unit
+def test_target_photons_smooth_and_spiky_sources_match_and_auto_nn(
+    tmp_path: Path,
+    recwarn,
+):
+    target = 50_000
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+        target_photons_per_projection=target,
+    )
+    connector.executor.run_simulation = lambda *a, **k: None  # type: ignore[assignment]
+    connector._ensure_interfile_headers = lambda: []  # type: ignore[method-assign]
+    connector._load_projection_outputs = lambda headers: {}  # type: ignore[method-assign]
+
+    # Smooth uniform source: fits easily at NN=1.
+    smooth = np.ones((10, 10, 10), dtype=np.float32)
+    connector.configure_voxel_phantom(smooth, np.zeros_like(smooth))
+    assert connector.last_photon_multiplier == 1
+    assert connector.last_photons_per_projection == pytest.approx(target, rel=0.005)
+    connector.run()
+
+    # Spiky source: 1 hot voxel = 1000, 10_000 varied background voxels ~ [0.5, 1.5].
+    # Max NN=1 sum is ~362767, so target=500_000 forces NN=2 while smooth stays NN=1.
+    rng = np.random.default_rng(0)
+    spiky = rng.uniform(0.5, 1.5, size=(10001,)).astype(np.float32)
+    spiky[0] = 1000.0
+    spiky_grid = np.zeros((2, 100, 51), dtype=np.float32)
+    spiky_grid.ravel()[:10001] = spiky
+    target_high = 500_000
+    connector_high = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path / "high",
+        output_prefix="case02",
+        target_photons_per_projection=target_high,
+    )
+    captured_high: list[Any] = []
+    connector_high.executor.run_simulation = lambda *a, **k: captured_high.append(  # type: ignore[assignment]
+        a[2] if len(a) > 2 else k.get("runtime_switches")
+    )
+    connector_high._ensure_interfile_headers = lambda: []  # type: ignore[method-assign]
+    connector_high._load_projection_outputs = lambda headers: {}  # type: ignore[method-assign]
+
+    smooth_high = np.ones_like(spiky_grid)
+    connector_high.configure_voxel_phantom(smooth_high, np.zeros_like(smooth_high))
+    smooth_nn = connector_high.last_photon_multiplier
+    smooth_photons = connector_high.last_photons_per_projection
+    connector_high.run()
+
+    connector_high.configure_voxel_phantom(spiky_grid, np.zeros_like(spiky_grid))
+    spiky_nn = connector_high.last_photon_multiplier
+    spiky_photons = connector_high.last_photons_per_projection
+    connector_high.run()
+
+    assert smooth_nn == 1
+    assert spiky_nn == 2
+    assert smooth_photons == pytest.approx(target_high, rel=0.005)
+    assert spiky_photons == pytest.approx(target_high, rel=0.005)
+    assert abs(spiky_photons - smooth_photons) / target_high < 0.005
+
+    # Switching back to smooth resets resolved NN back to 1.
+    connector_high.configure_voxel_phantom(smooth_high, np.zeros_like(smooth_high))
+    assert connector_high.last_photon_multiplier == 1
+    assert connector_high.last_photons_per_projection == pytest.approx(
+        target_high, rel=0.005
+    )
+    connector_high.run()
+    assert connector_high.runtime_switches.switches.get("NN") is None
+
+    nn_warnings = [
+        w
+        for w in recwarn
+        if issubclass(w.category, UserWarning)
+        and "quantization_scale" in str(w.message)
+    ]
+    assert not nn_warnings
+
+
+@pytest.mark.unit
+def test_target_photons_warns_when_uniform_source_cannot_reach_budget(tmp_path: Path):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        target_photons_per_projection=100,
+    )
+    source = np.ones((10, 10, 10), dtype=np.float32)
+    with pytest.warns(
+        UserWarning, match=r"target_photons_per_projection=100.*yields 1,000"
+    ):
+        source_path, _ = connector.configure_voxel_phantom(
+            source, np.zeros_like(source)
+        )
+
+    assert np.fromfile(source_path, dtype=np.uint16).tolist() == [1] * source.size
+    assert connector.last_photon_multiplier == 1
+    assert connector.last_photons_per_projection == 1000
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("target", "configured_nn"), [(100_000, 4), (None, 3)])
+def test_voxel_budget_reports_effective_run_multiplier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: int | None,
+    configured_nn: int,
+):
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        target_photons_per_projection=target,
+        quantization_scale=1.0,
+    )
+    connector.add_runtime_switch("NN", 3)
+    dispatched_switches = []
+    monkeypatch.setattr(
+        connector.executor,
+        "run_simulation",
+        lambda prefix, orbit, switches, **kwargs: dispatched_switches.append(switches),
+    )
+    monkeypatch.setattr(connector, "_ensure_interfile_headers", lambda: [])
+    monkeypatch.setattr(connector, "_load_projection_outputs", lambda headers: {})
+    source = np.zeros((2, 2, 2), dtype=np.float32)
+    source[0, 0, 0] = 1
+    source_path, _ = connector.configure_voxel_phantom(source, np.zeros_like(source))
+    weight_sum = int(np.fromfile(source_path, dtype=np.uint16).sum())
+    assert connector.last_photon_multiplier == configured_nn
+    assert connector.last_photons_per_projection == weight_sum * configured_nn
+
+    nn_description = connector.runtime_switches.combined_switch_dict["NN"]
+    for operator, dispatched_nn in [
+        (RuntimeOperator(switches={nn_description: 5}), 5),
+        (RuntimeOperator(switches={nn_description: None}), None),
+        (None, configured_nn),
+    ]:
+        connector.run(operator)
+        expected_nn = dispatched_nn if dispatched_nn is not None else 1
+        assert dispatched_switches[-1].get("NN") == dispatched_nn
+        assert connector.last_photon_multiplier == expected_nn
+        assert connector.last_photons_per_projection == weight_sum * expected_nn
+
+    assert connector.runtime_switches.switches["NN"] == 3
+
+
+@pytest.mark.unit
+def test_target_photons_single_voxel_and_zero_source(tmp_path: Path):
+    from simind_python_connector.connectors.python_connector import (
+        _quantize_source_to_target,
+    )
+
+    single = np.zeros((2, 2, 2), dtype=np.float32)
+    single[0, 0, 0] = 5.0
+    arr_u16, nn, scale = _quantize_source_to_target(single, 100_000)
+    assert nn == 4
+    assert int(arr_u16.sum()) == 25_000
+    assert int(arr_u16[0, 0, 0]) == 25_000
+    assert int(arr_u16.sum()) * nn == 100_000
+    assert 0.0 < scale <= 1.0
+
+    zero = np.zeros((2, 2, 2), dtype=np.float32)
+    zero_u16, zero_nn, zero_scale = _quantize_source_to_target(zero, 100_000)
+    assert zero_nn == 1
+    assert zero_scale == 0.0
+    assert not zero_u16.any()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_target", [0, -10, True, False, 1.5, float("nan")])
+def test_target_photons_rejects_invalid_values(tmp_path: Path, bad_target: Any):
+    with pytest.raises(ValueError, match="target_photons_per_projection"):
+        SimindPythonConnector(
+            config_source=get("AnyScan.yaml"),
+            output_dir=tmp_path,
+            output_prefix="case01",
+            target_photons_per_projection=bad_target,
+        )
+
+
+@pytest.mark.unit
+def test_target_photons_adaptor_rejects_conflicting_photon_multiplier(tmp_path: Path):
+    from simind_python_connector.connectors._native_adaptor import _NativeSimindAdaptor
+
+    class _DummyAdaptor(_NativeSimindAdaptor):
+        _backend = "dummy"
+
+        def _require_backend(self) -> None:
+            return None
+
+        def _load_output(self, header_path: Path) -> Any:
+            return None
+
+        def _voxel_sizes_mm(self, image: Any) -> tuple[float, float, float]:
+            return (1.0, 1.0, 1.0)
+
+        def _origin_mm(self, image: Any) -> tuple[float, float, float]:
+            return (0.0, 0.0, 0.0)
+
+        def _image_like(self, template: Any, array: np.ndarray) -> Any:
+            return array
+
+    with pytest.raises(ValueError, match="Cannot specify both photon_multiplier"):
+        _DummyAdaptor(
+            config_source=get("AnyScan.yaml"),
+            output_dir=str(tmp_path),
+            output_prefix="case01",
+            photon_multiplier=2,
+            target_photons_per_projection=100_000,
+        )
+
+    adaptor = _DummyAdaptor(
+        config_source=get("AnyScan.yaml"),
+        output_dir=str(tmp_path),
+        output_prefix="case02",
+        target_photons_per_projection=100_000,
+    )
+    assert adaptor.python_connector.target_photons_per_projection == 100_000

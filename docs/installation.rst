@@ -77,13 +77,23 @@ release:
 ``SIMIND_VERSION`` controls voxel-map origin centring, so using the wrong
 version displaces the source and density maps.
 
+.. list-table::
+   :header-rows: 1
+
+   * - SIMIND
+     - Support
+     - What to use
+   * - v8
+     - Supported (default)
+     - Use v8 for production runs.
+   * - v9
+     - Experimental
+     - Use the default voxel orientation (``DI=0``, Index 32 = 0, no ``OR`` override).
+
 .. warning::
 
-   SIMIND v8 is the supported engine. SIMIND v9 is experimental and unvalidated:
-   the v9.0 Linux Intel build can abort or exit normally with silently corrupted
-   SCATTWIN projections (see :doc:`simind_validation`), and v9 voxel-map
-   centring rejects non-default orientations (requires ``DI=0``, Index 32 = 0,
-   and no ``OR`` override).
+   On Linux, the v9.0 Intel build can abort or silently corrupt SCATTWIN
+   projections. See :doc:`simind_validation`.
 
 Repo/Docker Layout
 ------------------

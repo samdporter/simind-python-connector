@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
+- Simulate Y-90 bremsstrahlung with the bundled spectrum and optional beta transport.
+- Combine user-supplied spectra and activity maps for decay chains such as Ac-225.
+- Set an approximate photon budget per view with `target_photons_per_projection`.
+- Warn when SIMIND v8 settings can override the scatter limit or shift emission sites.
+
 ## [2.1.0] - 2026-12-10
 
 A feature release on 2.0.4.

@@ -61,6 +61,7 @@ class _NativeSimindAdaptor(BaseConnector):
         mu_map_type: str = "attenuation",
         mu_map_energy_kev: Optional[float] = None,
         simind_version: Optional[int] = None,
+        target_photons_per_projection: Optional[int] = None,
     ) -> None:
         self._require_backend()
         # bool satisfies isinstance(..., int) and would silently become a code.
@@ -68,12 +69,18 @@ class _NativeSimindAdaptor(BaseConnector):
             raise ValueError(
                 f"scoring_routine must not be a boolean, got {scoring_routine!r}"
             )
+        if target_photons_per_projection is not None and photon_multiplier != 1:
+            raise ValueError(
+                "Cannot specify both photon_multiplier != 1 and "
+                "target_photons_per_projection"
+            )
         self.python_connector = SimindPythonConnector(
             config_source=config_source,
             output_dir=output_dir,
             output_prefix=output_prefix,
             quantization_scale=quantization_scale,
             simind_version=simind_version,
+            target_photons_per_projection=target_photons_per_projection,
         )
         self._scoring_routine = (
             ScoringRoutine(int(scoring_routine))

@@ -26,6 +26,7 @@ REQUIRED_DATA = (
     "bone.atn",
     "h2o.atn",
     "Schneider2000.json",
+    "y90_bremsstrahlung.json",
 )
 
 # The sdist ships the sources needed to install, build the documentation, run

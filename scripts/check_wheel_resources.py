@@ -31,7 +31,9 @@ EXPECTED_CONFIGS = frozenset(
         "input.smc",
     }
 )
-EXPECTED_DATA = frozenset({"bone.atn", "h2o.atn", "Schneider2000.json"})
+EXPECTED_DATA = frozenset(
+    {"bone.atn", "h2o.atn", "Schneider2000.json", "y90_bremsstrahlung.json"}
+)
 
 
 def _fail(message: str) -> None:

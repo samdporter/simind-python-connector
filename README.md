@@ -43,6 +43,8 @@ outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)
 ```
 
+For [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples), see how to simulate a Y-90 spectrum or a single Ac-225 daughter line.
+
 SIMIND v8 is the supported engine; v9 support is experimental. See the [installation guide](https://simind-python-connector.readthedocs.io/en/latest/installation.html) for environment setup and optional backends, and the [usage guide](https://simind-python-connector.readthedocs.io/en/latest/usage.html) for runtime switches, MPI, phantoms, and adaptors.
 
 ## Documentation & Examples

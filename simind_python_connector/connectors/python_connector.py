@@ -204,13 +204,94 @@ def _same_real_file(a: Path, b: Path) -> bool:
     return (a_stat.st_dev, a_stat.st_ino) == (b_stat.st_dev, b_stat.st_ino)
 
 
+def _quantize_source_to_target(
+    source_array: np.ndarray,
+    target_photons: int,
+) -> tuple[np.ndarray, int, float]:
+    """Quantize a non-negative source map toward ``target_photons`` per projection.
+
+    Keeps ``NN = 1`` until the peak voxel reaches ``MAX_SOURCE`` (32767) and
+    only increases ``NN`` to the minimum integer multiplier required when
+    ``target_photons`` exceeds the maximum ``int16`` voxel sum. A single scale
+    keeps equal source weights equal after rounding, so some budgets cannot
+    be represented exactly.
+    """
+    source_max = float(source_array.max())
+    if source_max <= 0.0:
+        return np.zeros(source_array.shape, dtype=np.uint16), 1, 0.0
+
+    norm = source_array.astype(np.float64) / source_max
+    nz = norm[norm > 0.0]
+
+    def _smi_sum(scale: float) -> int:
+        return int(
+            np.clip(np.round(nz * (scale * MAX_SOURCE)), 0, MAX_SOURCE)
+            .astype(np.uint64)
+            .sum()
+        )
+
+    f_max = _smi_sum(1.0)
+    if target_photons <= f_max:
+        nn = 1
+        target_smi = float(target_photons)
+    else:
+        nn = int(math.ceil(target_photons / f_max))
+        target_smi = float(target_photons) / nn
+
+    nz_sum = float(nz.sum())
+    s0 = min(1.0, target_smi / max(nz_sum * MAX_SOURCE, 1e-30))
+    s0_sum = _smi_sum(s0)
+    if s0_sum < target_smi:
+        lo = s0
+        hi = min(1.0, max(s0 * 2.0, 1.0 / MAX_SOURCE))
+        while hi < 1.0 and _smi_sum(hi) < target_smi:
+            lo = hi
+            hi = min(1.0, hi * 2.0)
+    else:
+        lo = 0.0
+        hi = s0
+
+    best_scale = hi
+    best_err = float("inf")
+    for cand_scale, cand_sum in ((lo, _smi_sum(lo)), (hi, _smi_sum(hi))):
+        if cand_sum >= 1:
+            err = abs(cand_sum - target_smi)
+            if err < best_err:
+                best_err = err
+                best_scale = cand_scale
+
+    for _ in range(36):
+        mid = 0.5 * (lo + hi)
+        mid_sum = _smi_sum(mid)
+        if mid_sum >= 1:
+            err = abs(mid_sum - target_smi)
+            if err < best_err:
+                best_err = err
+                best_scale = mid
+        if mid_sum < target_smi:
+            lo = mid
+        elif mid_sum > target_smi:
+            hi = mid
+        else:
+            best_scale = mid
+            break
+
+    source_u16 = np.clip(
+        np.round(norm * (best_scale * MAX_SOURCE)), 0, MAX_SOURCE
+    ).astype(np.uint16)
+    return source_u16, nn, float(best_scale)
+
+
 @dataclass(frozen=True)
 class ProjectionResult:
-    """Projection array together with the header and binary file references."""
+    """Projection array with file references when backed by SIMIND output.
+
+    In-memory sums of component projections have no header or data path.
+    """
 
     projection: np.ndarray
-    header_path: Path
-    data_path: Path
+    header_path: Optional[Path]
+    data_path: Optional[Path]
     metadata: dict[str, str]
 
 
@@ -232,6 +313,8 @@ class SimindPythonConnector(BaseConnector):
         output_prefix: str = "output",
         quantization_scale: float = DEFAULT_QUANTIZATION_SCALE,
         simind_version: Optional[int] = None,
+        *,
+        target_photons_per_projection: Optional[int] = None,
     ) -> None:
         """Initialize a SIMIND connector.
 
@@ -250,6 +333,13 @@ class SimindPythonConnector(BaseConnector):
                 and only raise ``NN > 1`` once ``quantization_scale == 1.0``.
             simind_version: Target SIMIND major version (8 or 9); defaults to
                 the ``SIMIND_VERSION`` environment variable or ``8``.
+            target_photons_per_projection: Optional positive integer specifying
+                an approximate budget of ``NN * sum(source_u16)`` histories per
+                projection. Uses one scale for the source map, so equally active
+                voxels keep equal weights after rounding. Warns if rounding
+                puts the configured budget more than 1% from the target.
+                Overrides ``quantization_scale`` and selects ``NN`` automatically
+                unless a per-run runtime switch overrides it.
         """
         self.logger = logging.getLogger(__name__)
         version_value = (
@@ -284,6 +374,26 @@ class SimindPythonConnector(BaseConnector):
         ):
             raise ValueError(scale_error)
 
+        if target_photons_per_projection is not None:
+            if (
+                isinstance(target_photons_per_projection, (bool, np.bool_))
+                or not isinstance(target_photons_per_projection, numbers.Integral)
+                or int(target_photons_per_projection) < 1
+            ):
+                raise ValueError(
+                    "target_photons_per_projection must be a positive integer"
+                )
+            self.target_photons_per_projection: Optional[int] = int(
+                target_photons_per_projection
+            )
+        else:
+            self.target_photons_per_projection = None
+
+        self._resolved_target_nn: Optional[int] = None
+        self._last_source_weight_sum: Optional[int] = None
+        self._last_photon_multiplier: Optional[int] = None
+        self._last_effective_quantization_scale: Optional[float] = None
+
         self.config = self._initialize_config(config_source)
         self.runtime_switches = RuntimeSwitches()
         self.executor = SimindExecutor()
@@ -300,6 +410,23 @@ class SimindPythonConnector(BaseConnector):
         self._phantom_saved_flags: dict[int, bool] = {}
         self._phantom_saved_values: dict[int, Any] = {}
         self._orbit_source_paths: tuple[Path, ...] = ()
+
+    @property
+    def last_photons_per_projection(self) -> Optional[int]:
+        """Voxel-source histories per projection using the last reported NN."""
+        if self._last_source_weight_sum is None or self._last_photon_multiplier is None:
+            return None
+        return self._last_source_weight_sum * self._last_photon_multiplier
+
+    @property
+    def last_photon_multiplier(self) -> Optional[int]:
+        """Configured voxel-source ``NN``, updated with the multiplier used in a run."""
+        return self._last_photon_multiplier
+
+    @property
+    def last_effective_quantization_scale(self) -> Optional[float]:
+        """Effective quantization scale used for the last configured voxel source."""
+        return self._last_effective_quantization_scale
 
     @staticmethod
     def _validate_output_prefix(prefix: str) -> None:
@@ -536,17 +663,44 @@ class SimindPythonConnector(BaseConnector):
         # Quantize before mutating the configuration or writing inputs so a
         # scale that erases the source cannot leave a half-written run behind.
         source_max = float(source_array.max())
-        if source_max > 0:
-            source_scaled = (
-                source_array / source_max * (MAX_SOURCE * self.quantization_scale)
+        target_photons = self.target_photons_per_projection
+        if target_photons is not None:
+            source_u16, resolved_nn, eff_scale = _quantize_source_to_target(
+                source_array, target_photons
             )
+            nn_value = resolved_nn
         else:
-            source_scaled = np.zeros_like(source_array)
-        source_u16 = np.clip(np.round(source_scaled), 0, MAX_SOURCE).astype(np.uint16)
-        if source_max > 0 and not source_u16.any():
+            if source_max > 0:
+                source_scaled = (
+                    source_array / source_max * (MAX_SOURCE * self.quantization_scale)
+                )
+            else:
+                source_scaled = np.zeros_like(source_array)
+            source_u16 = np.clip(np.round(source_scaled), 0, MAX_SOURCE).astype(
+                np.uint16
+            )
+            resolved_nn = None
+            eff_scale = self.quantization_scale
+            nn_value = int(self.runtime_switches.switches.get("NN", 1))
+        source_weight_sum = int(source_u16.sum(dtype=np.uint64))
+        if source_max > 0 and source_weight_sum == 0:
             raise ValueError(
                 "quantization_scale rounds the non-zero source to all zeros; "
                 "increase quantization_scale."
+            )
+        photons_per_projection = source_weight_sum * nn_value
+        if (
+            target_photons is not None
+            and source_weight_sum > 0
+            and abs(photons_per_projection - target_photons) * 100 > target_photons
+        ):
+            warnings.warn(
+                f"target_photons_per_projection={target_photons:,} requested, "
+                f"but source-map quantization yields {photons_per_projection:,} "
+                "photon histories per projection (more than 1% from the target). "
+                "Equal source weights are rounded together.",
+                UserWarning,
+                stacklevel=2,
             )
 
         # Reset after validation so an invalid input cannot clear an earlier
@@ -619,6 +773,10 @@ class SimindPythonConnector(BaseConnector):
         cfg.set_data_file(5, dns_prefix)
 
         self._phantom_mode = "voxel"
+        self._resolved_target_nn = resolved_nn
+        self._last_source_weight_sum = source_weight_sum
+        self._last_photon_multiplier = nn_value
+        self._last_effective_quantization_scale = eff_scale
         return source_path, density_path
 
     def _density_from_mu_map(
@@ -856,8 +1014,8 @@ class SimindPythonConnector(BaseConnector):
     ) -> RuntimeSwitches:
         """Validate the effective switch set and orbit without writing files.
 
-        Builds the persistent+runtime switch set run() starts from (operator
-        values override persistent ones and None removes them) and serialises
+        Builds the switch set run() starts from (operator values override
+        automatic and persistent ones, and None removes them) and serialises
         it through the executor, so an illegal switch is rejected before
         phantom inputs, an acquisition orbit or a config are written. run()
         may add a run-local FW for a connector-written window and rechecks the
@@ -885,6 +1043,12 @@ class SimindPythonConnector(BaseConnector):
         run_switches_holder = RuntimeSwitches()
         for key, value in self.runtime_switches.switches.items():
             run_switches_holder.set_switch(key, value)
+        if (
+            self._phantom_mode == "voxel"
+            and self.target_photons_per_projection is not None
+            and self._resolved_target_nn is not None
+        ):
+            run_switches_holder.set_switch("NN", self._resolved_target_nn)
         if runtime_operator is not None:
             for key, value in runtime_operator.switches.items():
                 run_switches_holder.set_switch(key, value)
@@ -900,6 +1064,34 @@ class SimindPythonConnector(BaseConnector):
             self._reject_orbit_write_conflict(orbit_path, write_paths)
 
         return run_switches_holder
+
+    def _warn_if_bremsstrahlung_cpd(self, fi_name: str) -> None:
+        """Warn on SIMIND v8 if ``<FI>.isd`` enables ``BREMSSTRAHLUNG=``."""
+        filename = fi_name if fi_name.lower().endswith(".isd") else f"{fi_name}.isd"
+        search_dirs = [self.output_dir]
+        for env_key in ("SMC_DIR", "SIMIND_SMC_DIR", "SIMIND_DATA_DIR"):
+            env_val = os.environ.get(env_key)
+            if env_val:
+                search_dirs.append(Path(env_val))
+        for directory in search_dirs:
+            candidate = directory / filename
+            if not candidate.is_file():
+                continue
+            try:
+                with candidate.open("r", encoding="utf-8", errors="ignore") as stream:
+                    head = [stream.readline() for _ in range(10)]
+            except OSError:
+                return
+            if any("BREMSSTRAHLUNG=" in line.upper() for line in head):
+                warnings.warn(
+                    f"Spectrum file {candidate} enables BREMSSTRAHLUNG= (.cpd), "
+                    "which shifts all bremsstrahlung emissions along -Y (~2.7 mm) "
+                    "in SIMIND v8. Use simind_python_connector.y90 for an "
+                    "isotropic, density-scaled beta-range model without that shift.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+            return
 
     def _reject_orbit_write_conflict(
         self, orbit_path: Path, write_paths: tuple[Path, ...]
@@ -948,10 +1140,10 @@ class SimindPythonConnector(BaseConnector):
         # existing default-named scattwin.win is never selected implicitly.
         window_file = self._resolve_window_file(routine, run_switches_holder)
 
-        nn = run_switches_holder.switches.get("NN")
+        nn = int(run_switches_holder.switches.get("NN", 1))
         if (
             self._phantom_mode == "voxel"
-            and nn is not None
+            and self.target_photons_per_projection is None
             and nn > 1
             and self.quantization_scale < 1.0
         ):
@@ -974,10 +1166,35 @@ class SimindPythonConnector(BaseConnector):
             warnings.warn(
                 "SIMIND v9.0 on Linux can abort in SCATTWIN or silently return "
                 "corrupted projections. Use SIMIND v8; v9 support is "
-                "experimental and unvalidated in this release (planned for 2.1.0).",
+                "experimental and unvalidated in this release.",
                 RuntimeWarning,
                 stacklevel=2,
             )
+
+        if self.simind_version != 9:
+            try:
+                cutoff_kev = float(self.config.get_value(83))
+            except (IndexError, TypeError, ValueError):
+                cutoff_kev = 0.0
+            if cutoff_kev > 0.0:
+                warnings.warn(
+                    f"Index 83 (CutoffEnergy)={cutoff_kev:g} keV on SIMIND v8 "
+                    "silently overrides MaxScatterOrder to 10 (breaking both "
+                    "PENETRATE scatter-order limits and SCATTWIN /SC:0 "
+                    "primary-only runs). Keep Index 83 = 0 and truncate the "
+                    ".isd spectrum via min_energy_kev (e.g. "
+                    "simind_python_connector.y90.build_y90_spectrum).",
+                    UserWarning,
+                    stacklevel=2,
+                )
+
+            try:
+                energy_val = float(self.config.get_value(1))
+            except (TypeError, ValueError):
+                energy_val = 0.0
+            fi_name = run_switches_holder.switches.get("FI")
+            if energy_val < 0.0 and fi_name:
+                self._warn_if_bremsstrahlung_cpd(str(fi_name))
 
         v9_voxel_offsets = None
         if self._phantom_mode == "voxel":
@@ -1131,6 +1348,8 @@ class SimindPythonConnector(BaseConnector):
             timeout=timeout,
             **mpi_kwargs,
         )
+        if self._phantom_mode == "voxel":
+            self._last_photon_multiplier = nn
 
         header_files = self._ensure_interfile_headers()
         header_files = header_files + self._derive_primary_headers(
