@@ -195,4 +195,6 @@ physical coordinates as v8, the connector adjusts source positions (Indices
 17 and 18) and density positions (Indices 36 and 37) in the exported v9
 configuration. This requires the default orientation (``DI=0``, density
 Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
-before launch. Analytic phantoms and v8 voxel maps are unaffected.
+before launch for connector-managed voxel phantoms. Configuration-defined and
+library maps with non-default orientations retain their raw shifts. Analytic
+phantoms and v8 voxel maps are unaffected.

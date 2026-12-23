@@ -801,16 +801,16 @@ def _sum_component_outputs(
                 raise ValueError(f"Projection output shape mismatch for {context}")
             if grid is not None:
                 other_grid = _projection_grid(value)
-                for field in grid.keys() | other_grid.keys():
-                    left = grid.get(field)
-                    right = other_grid.get(field)
+                for grid_field in grid.keys() | other_grid.keys():
+                    left = grid.get(grid_field)
+                    right = other_grid.get(grid_field)
                     if (
                         left is None
                         or right is None
                         or _grid_value(left) != _grid_value(right)
                     ):
                         raise ValueError(
-                            f"Projection grid mismatch in {field!r} for {context}"
+                            f"Projection grid mismatch in {grid_field!r} for {context}"
                         )
             acc = acc + array
         if grid is not None:

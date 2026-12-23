@@ -72,7 +72,8 @@ and preserves user-selected SIMIND runtime switches.
      - Version-specific source and density offsets
    * - Voxel orientation
      - Non-default orientation can misalign connector geometry
-     - Requires ``DI=0``, Index 32 = 0 and no ``OR`` override
+     - Connector-managed voxel phantoms require ``DI=0``, Index 32 = 0
+       and no ``OR`` override
    * - SCATTWIN ``CA=1``
      - Total, air and scatter
      - Total and air
