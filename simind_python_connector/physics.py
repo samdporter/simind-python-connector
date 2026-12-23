@@ -3,8 +3,7 @@
 Pure NumPy + stdlib only (no optional dependencies). Designed so any
 ``beta-`` bremsstrahlung emitter or multi-daughter decay chain (such as
 Y-90, Ho-166, Lu-177, or Ac-225) can be described declaratively from data tables
-and executed through SIMIND without relying on SIMIND V8's buggy
-``BREMSSTRAHLUNG=`` ``.cpd`` routine or ``Index 83`` cutoff override.
+and simulated with SIMIND.
 """
 
 from __future__ import annotations
@@ -172,8 +171,7 @@ class EmissionSpectrum:
     def format_isd(self) -> str:
         """Format as a SIMIND ``.isd`` file **without** ``BREMSSTRAHLUNG=``.
 
-        Omitting ``BREMSSTRAHLUNG=`` avoids SIMIND V8's ``-Y`` directional
-        shift bug; spatial beta range is handled isotropically by
+        Spatial beta transport is handled separately by
         :func:`apply_isotropic_wepl_transport`.
         """
         lines: list[str] = []
@@ -648,8 +646,7 @@ def configure_simind_spectrum(
 ) -> Path:
     """Write ``spectrum`` into ``connector``'s output dir and configure SIMIND.
 
-    Keeps ``Index 83 = 0`` (avoiding the SIMIND v8 ``MaxScatterOrder`` bug) and
-    never writes ``BREMSSTRAHLUNG=`` (avoiding the v8 ``-Y`` shift bug).
+    Set Index 83 to zero so SIMIND preserves the requested scatter order.
     """
     if len(window_low_kev) == 0 or len(window_low_kev) != len(window_high_kev):
         raise ValueError(

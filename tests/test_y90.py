@@ -1,4 +1,4 @@
-"""Unit tests for the pure-NumPy Y-90 bremsstrahlung physics module and v8 guards."""
+"""Tests for Y-90 spectra, transport and scatter-order warnings."""
 
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ class TestIsotropicBetaRange:
         assert maps.ib_activity_scale == 1.0
 
 
-class TestConnectorHelpersAndV8Guardrails:
+class TestConnectorSpectrumSettings:
     def test_configure_y90_simind_writes_isd_and_sets_config(self, tmp_path: Path):
         conn = SimindPythonConnector(
             configs.get("AnyScan.yaml"), str(tmp_path), "y90_cfg"
@@ -271,12 +271,14 @@ class TestConnectorHelpersAndV8Guardrails:
             )
         simulate.assert_not_called()
 
-    def _make_mocked_connector(self, tmp_path: Path, prefix: str = "g"):
+    def _make_mocked_connector(
+        self, tmp_path: Path, prefix: str = "g", version: int = 8
+    ):
         conn = SimindPythonConnector(
             configs.get("AnyScan.yaml"),
             str(tmp_path),
             prefix,
-            simind_version=8,
+            simind_version=version,
         )
         conn.add_config_value(84, ScoringRoutine.SCATTWIN.value)
         conn.set_energy_windows([75.0], [225.0], [0])
@@ -285,22 +287,13 @@ class TestConnectorHelpersAndV8Guardrails:
         conn._load_projection_outputs = MagicMock(return_value={})
         return conn
 
-    def test_v8_warns_on_index_83_cutoff(self, tmp_path: Path):
-        conn = self._make_mocked_connector(tmp_path, "warn83")
-        conn.add_config_value(83, 55.0)
+    @pytest.mark.parametrize("version", [8, 9])
+    @pytest.mark.parametrize("cutoff", [-5.0, 55.0])
+    def test_index_83_warns_about_scatter_order(self, tmp_path, version, cutoff):
+        conn = self._make_mocked_connector(tmp_path, "warn83", version)
+        conn.add_config_value(84, ScoringRoutine.PENETRATE.value)
+        conn.add_config_value(83, cutoff)
         with pytest.warns(UserWarning, match="Index 83.*MaxScatterOrder"):
-            conn.run()
-
-    def test_v8_warns_on_bremsstrahlung_cpd_header(self, tmp_path: Path):
-        conn = self._make_mocked_connector(tmp_path, "warncpd")
-        (tmp_path / "bad_y90.isd").write_text(
-            "BREMSSTRAHLUNG=y90.cpd\nCONTINUOUS=10.0\n1.0E+02\t1.0E-03\n",
-            encoding="utf-8",
-        )
-        conn.add_config_value(1, -150.0)
-        conn.add_config_value(83, 0.0)
-        conn.add_runtime_switch("FI", "bad_y90")
-        with pytest.warns(UserWarning, match="BREMSSTRAHLUNG=.*-Y"):
             conn.run()
 
     def test_v8_clean_y90_spectrum_emits_no_guardrail_warnings(self, tmp_path: Path):
@@ -316,8 +309,4 @@ class TestConnectorHelpersAndV8Guardrails:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             conn.run()
-        assert not [
-            w
-            for w in caught
-            if "Index 83" in str(w.message) or "BREMSSTRAHLUNG=" in str(w.message)
-        ]
+        assert not [w for w in caught if "Index 83" in str(w.message)]

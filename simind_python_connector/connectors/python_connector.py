@@ -1065,34 +1065,6 @@ class SimindPythonConnector(BaseConnector):
 
         return run_switches_holder
 
-    def _warn_if_bremsstrahlung_cpd(self, fi_name: str) -> None:
-        """Warn on SIMIND v8 if ``<FI>.isd`` enables ``BREMSSTRAHLUNG=``."""
-        filename = fi_name if fi_name.lower().endswith(".isd") else f"{fi_name}.isd"
-        search_dirs = [self.output_dir]
-        for env_key in ("SMC_DIR", "SIMIND_SMC_DIR", "SIMIND_DATA_DIR"):
-            env_val = os.environ.get(env_key)
-            if env_val:
-                search_dirs.append(Path(env_val))
-        for directory in search_dirs:
-            candidate = directory / filename
-            if not candidate.is_file():
-                continue
-            try:
-                with candidate.open("r", encoding="utf-8", errors="ignore") as stream:
-                    head = [stream.readline() for _ in range(10)]
-            except OSError:
-                return
-            if any("BREMSSTRAHLUNG=" in line.upper() for line in head):
-                warnings.warn(
-                    f"Spectrum file {candidate} enables BREMSSTRAHLUNG= (.cpd), "
-                    "which shifts all bremsstrahlung emissions along -Y (~2.7 mm) "
-                    "in SIMIND v8. Use simind_python_connector.y90 for an "
-                    "isotropic, density-scaled beta-range model without that shift.",
-                    UserWarning,
-                    stacklevel=3,
-                )
-            return
-
     def _reject_orbit_write_conflict(
         self, orbit_path: Path, write_paths: tuple[Path, ...]
     ) -> None:
@@ -1109,6 +1081,52 @@ class SimindPythonConnector(BaseConnector):
                     f"orbit_file {orbit_path} is the same file as this run's "
                     f"destination {destination}; refusing to overwrite it"
                 )
+
+    def _voxel_offsets(self, switches: dict) -> tuple[tuple[int, float], ...]:
+        if self._phantom_mode == "voxel":
+            di = switches.get("DI", 0)
+            density_direction = self.config.get_value(32)
+            orientation = switches.get("OR")
+            if di != 0 or density_direction != 0 or orientation is not None:
+                if self.simind_version == 9:
+                    raise ValueError(
+                        "v9 voxel centring requires DI=0, Index32=0 and default OR"
+                    )
+                warnings.warn(
+                    "DI, Index 32 or OR change the voxel-map orientation, which "
+                    "this connector's geometry (and the STIR/SIRF templates) "
+                    "assumes is the default. SIMIND v8 accepts them silently, so "
+                    "the projections may not match the voxel geometry. Use DI=0, "
+                    "Index32=0 and no OR unless you mean to.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+        if self.simind_version == 9 and self._phantom_mode == "voxel":
+            source_pixel_cm = float(switches.get("PX", self.config.get_value(31)))
+            density_pixel_cm = float(self.config.get_value(31))
+            return (
+                (17, source_pixel_cm),
+                (18, -source_pixel_cm),
+                (36, density_pixel_cm),
+                (37, -density_pixel_cm),
+            )
+        return ()
+
+    def _offset_config(
+        self, offsets: tuple[tuple[int, float], ...]
+    ) -> SimulationConfig:
+        config = copy.deepcopy(self.config)
+        for index, offset in offsets:
+            config.set_value(index, config.get_value(index) + offset)
+        return config
+
+    def config_for_export(self) -> SimulationConfig:
+        """Copy the configuration with voxel centring for the selected SIMIND version.
+
+        Use this when writing an SMC for a separate SIMIND invocation. Use the
+        same runtime switches as the connector, including the source pixel size.
+        """
+        return self._offset_config(self._voxel_offsets(self.runtime_switches.switches))
 
     def run(
         self,
@@ -1164,68 +1182,27 @@ class SimindPythonConnector(BaseConnector):
             and platform.system() == "Linux"
         ):
             warnings.warn(
-                "SIMIND v9.0 on Linux can abort in SCATTWIN or silently return "
-                "corrupted projections. Use SIMIND v8; v9 support is "
-                "experimental and unvalidated in this release.",
+                "Earlier SIMIND v9.0 Linux builds could crash or silently corrupt "
+                "SCATTWIN projections. Check the build date in the .res file. "
+                "The 23 December 2026 Intel build passed our smoke tests.",
                 RuntimeWarning,
                 stacklevel=2,
             )
 
-        if self.simind_version != 9:
-            try:
-                cutoff_kev = float(self.config.get_value(83))
-            except (IndexError, TypeError, ValueError):
-                cutoff_kev = 0.0
-            if cutoff_kev > 0.0:
-                warnings.warn(
-                    f"Index 83 (CutoffEnergy)={cutoff_kev:g} keV on SIMIND v8 "
-                    "silently overrides MaxScatterOrder to 10 (breaking both "
-                    "PENETRATE scatter-order limits and SCATTWIN /SC:0 "
-                    "primary-only runs). Keep Index 83 = 0 and truncate the "
-                    ".isd spectrum via min_energy_kev (e.g. "
-                    "simind_python_connector.y90.build_y90_spectrum).",
-                    UserWarning,
-                    stacklevel=2,
-                )
-
-            try:
-                energy_val = float(self.config.get_value(1))
-            except (TypeError, ValueError):
-                energy_val = 0.0
-            fi_name = run_switches_holder.switches.get("FI")
-            if energy_val < 0.0 and fi_name:
-                self._warn_if_bremsstrahlung_cpd(str(fi_name))
-
-        v9_voxel_offsets = None
-        if self._phantom_mode == "voxel":
-            di = run_switches_holder.switches.get("DI", 0)
-            density_direction = self.config.get_value(32)
-            orientation = run_switches_holder.switches.get("OR")
-            if di != 0 or density_direction != 0 or orientation is not None:
-                if self.simind_version == 9:
-                    raise ValueError(
-                        "v9 voxel centring requires DI=0, Index32=0 and default OR"
-                    )
-                warnings.warn(
-                    "DI, Index 32 or OR change the voxel-map orientation, which "
-                    "this connector's geometry (and the STIR/SIRF templates) "
-                    "assumes is the default. SIMIND v8 accepts them silently, so "
-                    "the projections may not match the voxel geometry. Use DI=0, "
-                    "Index32=0 and no OR unless you mean to.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-        if self.simind_version == 9 and self._phantom_mode == "voxel":
-            source_pixel_cm = float(
-                run_switches_holder.switches.get("PX", self.config.get_value(31))
+        try:
+            cutoff_kev = float(self.config.get_value(83))
+        except (IndexError, TypeError, ValueError):
+            cutoff_kev = 0.0
+        if cutoff_kev != 0.0:
+            warnings.warn(
+                f"Index 83 (CutoffEnergy)={cutoff_kev:g} sets MaxScatterOrder "
+                "to 10. Set Index 83 to 0 to control scatter order explicitly, "
+                "including primary-only runs (/SC:0).",
+                UserWarning,
+                stacklevel=2,
             )
-            density_pixel_cm = float(self.config.get_value(31))
-            v9_voxel_offsets = (
-                (17, source_pixel_cm),
-                (18, -source_pixel_cm),
-                (36, density_pixel_cm),
-                (37, -density_pixel_cm),
-            )
+
+        voxel_offsets = self._voxel_offsets(run_switches_holder.switches)
 
         if self._phantom_mode is None:
             self.logger.warning(
@@ -1330,12 +1307,9 @@ class SimindPythonConnector(BaseConnector):
         self.config.set_flag(5, True)
         self.config.set_flag(14, True)
 
-        run_config = self.config
-        if v9_voxel_offsets is not None:
-            run_config = copy.deepcopy(self.config)
-            for index, offset in v9_voxel_offsets:
-                run_config.set_value(index, run_config.get_value(index) + offset)
-
+        run_config = (
+            self._offset_config(voxel_offsets) if voxel_offsets else self.config
+        )
         config_path = self.output_dir / self.output_prefix
         run_config.save_file(config_path)
 
@@ -1497,7 +1471,7 @@ class SimindPythonConnector(BaseConnector):
                 rest = path.stem[len(sub_prefix) :]
                 base = rest.removesuffix("_tmpl")
                 if (
-                    re.fullmatch(r"(?:tot|sca|pri|air)_w\d+", base)
+                    re.fullmatch(r"(?:tot|sca|pri|air|ai2)_w\d+", base)
                     or re.fullmatch(r"component_\d+", rest)
                     or re.fullmatch(r"b\d{2}", base)
                     or base in _PENETRATE_SLUGS

@@ -172,9 +172,9 @@ template before writing outputs under a copy of the template header:
 SIMIND v8 vs v9
 ---------------
 
-SIMIND v8 is the supported default. The v9 path (``simind_version=9``) is
-experimental and unvalidated: v9 uses a different transverse origin for voxel
-maps, so the connector adds source shifts to Indexes 17/18 and density offsets
-to Indexes 36/37. This requires the default orientation (``DI=0``, density
+SIMIND v9 corrected the voxel origin (v9 manual, p. 66). To keep the same
+physical coordinates as v8, the connector adjusts source positions (Indices
+17 and 18) and density positions (Indices 36 and 37) in the exported v9
+configuration. This requires the default orientation (``DI=0``, density
 Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
 before launch. Analytic phantoms and v8 voxel maps are unaffected.

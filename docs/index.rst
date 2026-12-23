@@ -5,7 +5,7 @@ simind-python-connector Documentation
 Python and returns projections as NumPy arrays or native STIR, SIRF, and
 PyTomography objects.
 
-Start with :doc:`installation` to pair the package with your SIMIND v8 binary,
+Start with :doc:`installation` to pair the package with your SIMIND binary,
 then see :doc:`usage` for the core API and adaptor workflows.
 
 .. toctree::

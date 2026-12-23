@@ -1285,7 +1285,7 @@ class RuntimeSwitches:
 
     def __init__(self):
         self.standard_switch_dict = {
-            "CA": "Scattwin output files (0: tot; 1: air, tot, sca; 2: air, tot, pri)",
+            "CA": "SCATTWIN outputs (0: total only, 2: include primary and scatter)",
             "CC": "Collimator code",
             "DF": "Density file segment",
             "ES": "Energy offset",

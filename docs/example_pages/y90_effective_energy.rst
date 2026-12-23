@@ -6,7 +6,7 @@ bremsstrahlung and scatter continuum with no photopeak, so a single 150 keV
 attenuation map is only an approximation. This example compares a 150 keV map
 with an attenuation map weighted by a simulated detected Y-90 spectrum.
 
-Requires the restricted data from :doc:`/datasets`, SIMIND, SIRF, NumPy,
+Requires the restricted data from :doc:`/datasets`, SIMIND with ``y90.isd``, SIRF, NumPy,
 Matplotlib, ``pydicom`` and ``nibabel``. Allow about 11–18 minutes for the
 24-view list-mode spectrum simulation.
 
@@ -20,7 +20,7 @@ Simulation setup
   liver-HU region (``-200 <= HU <= 80``) built on the resampled Y-90 CT grid
   with ``hu_to_density_schneider``.
 - **SIMIND run**: ``AnyScan.yaml``, ``ma-mlegp`` collimator, ``/FI:y90``,
-  ``/OU:11`` list-mode output, ``PENETRATE`` (75–225 keV window), 24 views over
+  ``/OU:11`` list-mode output (Index 84 = 2), 75–225 keV window, 24 views over
   360° (300 mm circular orbit, 128 × 128 bins at 4.2578 mm, 40 s/view,
   160.8 MBq, ``quantization_scale=0.05``).
 

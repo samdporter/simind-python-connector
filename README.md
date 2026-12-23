@@ -10,13 +10,15 @@ Install the package (add `[examples]` for plotting dependencies):
 pip install simind-python-connector
 ```
 
-Point to your SIMIND v8 binary and its matching `smc_dir` (trailing slash required):
+Download [SIMIND and its manual](https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads) separately. Use the matching `smc_dir` and keep the trailing slash. This example uses the tested Linux v9.0 Intel build from 23 December 2026.
 
 ```bash
-export SIMIND_BIN=/path/to/simind-v8/simind
-export SMC_DIR=/path/to/simind-v8/smc_dir/
-export SIMIND_VERSION=8
+export SIMIND_BIN=/path/to/simind-v9/simind
+export SMC_DIR=/path/to/simind-v9/smc_dir/
+export SIMIND_VERSION=9
 ```
+
+Earlier Linux v9 builds could crash or silently corrupt SCATTWIN projections. For v8, change both paths and set `SIMIND_VERSION=8` (the connector default).
 
 Run a simulation from Python (no STIR, SIRF, or PyTomography required):
 
@@ -29,9 +31,7 @@ source[12:20, 12:20, 12:20] = 1.0
 mu_map = np.zeros_like(source)
 mu_map[source > 0] = 0.15  # cm^-1 at photon energy
 
-connector = SimindPythonConnector(
-    configs.get("Example.yaml"), "output/basic", "case01", simind_version=8
-)
+connector = SimindPythonConnector(configs.get("Example.yaml"), "output/basic", "case01")
 connector.configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0)
 connector.set_energy_windows([126], [154], [0])
 connector.add_runtime_switch("FI", "tc99m")
@@ -43,9 +43,7 @@ outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)
 ```
 
-For [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples), see how to simulate a Y-90 spectrum or a single Ac-225 daughter line.
-
-SIMIND v8 is the supported engine; v9 support is experimental. See the [installation guide](https://simind-python-connector.readthedocs.io/en/latest/installation.html) for environment setup and optional backends, and the [usage guide](https://simind-python-connector.readthedocs.io/en/latest/usage.html) for runtime switches, MPI, phantoms, and adaptors.
+See [installation](https://simind-python-connector.readthedocs.io/en/latest/installation.html) and [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples).
 
 ## Documentation & Examples
 

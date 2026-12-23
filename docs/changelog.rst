@@ -13,7 +13,8 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 - Simulate Y-90 bremsstrahlung with the bundled spectrum and optional beta transport.
 - Combine user-supplied spectra and activity maps for decay chains such as Ac-225.
 - Set an approximate photon budget per view with ``target_photons_per_projection``.
-- Warn when SIMIND v8 settings can override the scatter limit or shift emission sites.
+- Warn when an energy cutoff sets the maximum scatter order to 10 on v8 or v9.
+- Correct v9 voxel centring in the list-mode example and clear stale v9 air images.
 
 2.1.0 - 2026-12-10
 ------------------

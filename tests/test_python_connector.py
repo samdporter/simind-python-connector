@@ -510,6 +510,10 @@ def test_v9_voxel_center_offsets_apply_only_to_saved_config_and_do_not_accumulat
     connector.run()
 
     expected = (0.6, -0.3, 0.742, -0.642, True, True)
+    exported = connector.config_for_export()
+    assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
+        expected[:4]
+    )
     assert [item[:4] for item in captured] == [
         pytest.approx(expected[:4]),
         pytest.approx(expected[:4]),
@@ -874,11 +878,14 @@ def test_python_connector_cleanup_preserves_window_file_it_wrote(tmp_path: Path)
     connector.set_energy_windows([126.0], [154.0], [0])
     stale = tmp_path / "case01_tot_w1.hs"
     stale.write_text("stale")
+    extra_air = tmp_path / "case01_ai2_w1.a00"
+    extra_air.touch()
 
     connector._clear_previous_outputs()
 
     assert (tmp_path / "case01.win").exists()
     assert not stale.exists()
+    assert not extra_air.exists()
 
 
 @pytest.mark.unit

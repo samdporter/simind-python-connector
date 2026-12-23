@@ -4,7 +4,8 @@ SCATTWIN vs PENETRATE
 Compare SCATTWIN (``scoring_routine=1``, ``CA=2``) and PENETRATE
 (``scoring_routine=4``, ``CA=0``, ``Index 53=1``, ``Index 19=-90``) on a hot
 sphere in an attenuating cylinder at 140 keV with a 75–225 keV window,
-``ma-megp`` collimator, ``y90_tissue`` source setting, one view and ``NN=120``.
+``ma-megp`` collimator, one view and ``NN=120``. The positive photon energy
+(Index 1) selects a single energy, so SIMIND does not sample a Y-90 spectrum.
 Requires SIMIND, NumPy and Matplotlib.
 
 Download the script: :download:`plot_05_scattwin_vs_penetrate_comparison.py

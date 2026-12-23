@@ -7,7 +7,7 @@ Progress from a standalone SIMIND simulation to known-activity phantoms,
 backend reconstruction, and Monte Carlo scatter correction.
 
 Before starting, install the package (with ``[examples]`` for plotting) and
-configure your SIMIND v8 environment as described in :doc:`installation`. Each
+configure your SIMIND environment as described in :doc:`installation`. Each
 example page includes a downloadable Python script you can run from any working
 directory (outputs default to ``output/`` or ``$SIMIND_EXAMPLES_OUTPUT``).
 
