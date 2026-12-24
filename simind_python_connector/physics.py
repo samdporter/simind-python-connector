@@ -16,7 +16,10 @@ from typing import Any, Callable, Optional, Sequence, Union
 
 import numpy as np
 
-from simind_python_connector.connectors.python_connector import ProjectionResult
+from simind_python_connector.connectors.python_connector import (
+    ProjectionResult,
+    find_simind_file,
+)
 from simind_python_connector.core.config import RuntimeSwitches
 from simind_python_connector.core.types import ScoringRoutine
 from simind_python_connector.data import data_path
@@ -198,6 +201,36 @@ class EmissionSpectrum:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(self.format_isd(), encoding="utf-8")
         return out_path
+
+
+def read_isd(source: Union[str, Path]) -> EmissionSpectrum:
+    """Read a SIMIND ``.isd`` file.
+
+    ``source`` is a path, or the name of an isotope file in SIMIND's ``smc_dir``
+    such as ``"y90"``, ``"fr221"`` or ``"bi213"``.
+    """
+    path = Path(source)
+    if path.suffix != ".isd":
+        path = find_simind_file(f"{source}.isd")
+    width = None
+    rows = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.upper().startswith("CONTINUOUS="):
+            width = float(line.split("=", 1)[1])
+        elif line and "=" not in line and ":" not in line:
+            rows.append([float(value) for value in line.split()[:2]])
+    if not rows:
+        raise ValueError(f"{path} contains no photon energies")
+    energies, yields = np.array(rows).T
+    return EmissionSpectrum(
+        name=path.stem,
+        energies_kev=energies,
+        yields_per_decay=yields,
+        mode="discrete" if width is None else "continuous",
+        bin_width_kev=width,
+        metadata={"source": str(path)},
+    )
 
 
 @dataclass(frozen=True)
@@ -911,6 +944,11 @@ class BremsstrahlungTable:
     eb_yield_model: TissueYieldModel
     bin_width_kev: float = 10.0
     references: dict[str, str] = field(default_factory=dict)
+    ib_photons_per_decay: Optional[np.ndarray] = None
+
+    def write_isd(self, path: Union[str, Path], component: str = "ebib") -> Path:
+        """Write the EB, IB or combined spectrum as a SIMIND ``.isd`` file."""
+        return build_bremsstrahlung_spectrum(self, component).write_isd(path)
 
     def ib_fraction_at_energies(
         self, energies_kev: np.ndarray, ib_scale: float = 1.0
@@ -1008,9 +1046,12 @@ def build_bremsstrahlung_spectrum(
     if not math.isfinite(ib_scale) or ib_scale < 0.0:
         raise ValueError(f"ib_scale must be finite and >= 0, got {ib_scale!r}")
 
-    ib_frac = table.ib_fraction_at_energies(table.eb_spectrum_kev, float(ib_scale))
     eb = table.eb_photons_per_decay.copy()
-    ib = eb * (ib_frac / (1.0 - ib_frac))
+    if table.ib_photons_per_decay is not None:
+        ib = table.ib_photons_per_decay * float(ib_scale)
+    else:
+        ib_frac = table.ib_fraction_at_energies(table.eb_spectrum_kev, float(ib_scale))
+        ib = eb * (ib_frac / (1.0 - ib_frac))
     if component == "eb":
         total = eb.copy()
     elif component == "ib":
@@ -1092,5 +1133,6 @@ __all__ = [
     "configure_simind_spectrum",
     "load_bremsstrahlung_table",
     "prepare_component_maps",
+    "read_isd",
     "run_multi_component",
 ]

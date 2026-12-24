@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(brem CXX)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(brem brem.cc)
+target_link_libraries(brem ${Geant4_LIBRARIES})

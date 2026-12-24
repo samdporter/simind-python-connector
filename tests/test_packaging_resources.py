@@ -10,6 +10,7 @@ import pytest
 
 from simind_python_connector.configs import get
 from simind_python_connector.configs import list as list_configs
+from simind_python_connector.core.config import SimulationConfig
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +27,7 @@ REQUIRED_DATA = (
     "bone.atn",
     "h2o.atn",
     "Schneider2000.json",
-    "y90_bremsstrahlung.json",
+    "bremsstrahlung.json",
 )
 
 # The sdist ships the sources needed to install, build the documentation, run
@@ -177,3 +178,9 @@ def test_built_sdist_includes_complete_egg_info_metadata(built_archives):
     for name in names:
         if name.endswith(".egg-info/SOURCES.txt"):
             assert name.removesuffix("SOURCES.txt") + "PKG-INFO" in names, name
+
+
+@pytest.mark.parametrize("name", REQUIRED_CONFIGS)
+def test_bundled_configs_do_not_stop_attenuation_at_air(name):
+    """Index 35 above air density makes SIMIND ignore the couch beyond an air gap."""
+    assert SimulationConfig(get(name)).get_value(35) == 0

@@ -20,6 +20,22 @@ from simind_python_connector.core.types import ScoringRoutine
 
 pytestmark = pytest.mark.unit
 
+ENERGIES_KEV = np.arange(30.0, 2001.0)
+PHOTONS = 0.02 * np.exp(-ENERGIES_KEV / 400.0) / ENERGIES_KEV
+
+
+@pytest.fixture(autouse=True)
+def simind_y90_isd(tmp_path_factory, monkeypatch):
+    """Provide an invented ``y90.isd`` where SIMIND keeps its own."""
+    smc_dir = tmp_path_factory.mktemp("simind") / "smc_dir"
+    smc_dir.mkdir()
+    rows = "".join(f"  {e:.4E}  {n:.4E}\n" for e, n in zip(ENERGIES_KEV, PHOTONS))
+    path = smc_dir / "y90.isd"
+    path.write_text("CONTINUOUS=1.0\n" + rows)
+    monkeypatch.delenv("SIMIND_SMC_DIR", raising=False)
+    monkeypatch.setenv("SMC_DIR", str(smc_dir))
+    return path
+
 
 class TestY90Spectrum:
     @pytest.mark.parametrize("component,ib_fraction", [("eb", 0.0), ("ib", 1.0)])
@@ -28,24 +44,38 @@ class TestY90Spectrum:
         np.testing.assert_allclose(spec.total_yield, spec.eb_yield + spec.ib_yield)
         assert spec.ib_fraction_in_window(75.0, 225.0) == pytest.approx(ib_fraction)
 
-    def test_ebib_eb_ib_yields_above_30_kev(self):
+    def test_eb_and_ib_add_up_to_simind_file(self):
         eb = y90.build_y90_spectrum("eb")
         ib = y90.build_y90_spectrum("ib")
         ebib = y90.build_y90_spectrum("ebib")
+        np.testing.assert_array_equal(ebib.energies_kev, ENERGIES_KEV)
+        np.testing.assert_allclose(ebib.total_yield, PHOTONS, rtol=1e-4)
+        np.testing.assert_allclose(eb.total_yield + ib.total_yield, ebib.total_yield)
 
-        assert eb.energies_kev.shape == (198,)
-        assert eb.energies_kev[0] == pytest.approx(30.0)
-        assert eb.energies_kev[-1] == pytest.approx(2000.0)
-        assert eb.photons_per_decay == pytest.approx(0.033398, rel=1e-4)
-        assert ib.photons_per_decay == pytest.approx(0.013412, rel=1e-3)
-        assert ebib.photons_per_decay == pytest.approx(0.046810, rel=1e-3)
-        np.testing.assert_allclose(ebib.total_yield, eb.total_yield + ib.total_yield)
+    def test_ib_scale_changes_the_split_but_not_the_total(self):
+        ebib = y90.build_y90_spectrum("ebib")
+        no_ib = y90.build_y90_spectrum("ebib", ib_scale=0.0)
+        more_ib = y90.build_y90_spectrum("ebib", ib_scale=1.5)
+        np.testing.assert_allclose(no_ib.total_yield, ebib.total_yield)
+        np.testing.assert_allclose(more_ib.total_yield, ebib.total_yield)
+        assert no_ib.ib_photons_per_decay == 0.0
+        assert more_ib.ib_photons_per_decay > ebib.ib_photons_per_decay
 
-    def test_ib_scale_zero_reproduces_eb_only(self):
-        eb = y90.build_y90_spectrum("eb")
-        ebib_zero = y90.build_y90_spectrum("ebib", ib_scale=0.0)
-        np.testing.assert_allclose(ebib_zero.total_yield, eb.total_yield, rtol=1e-12)
-        assert ebib_zero.ib_photons_per_decay == pytest.approx(0.0)
+    def test_custom_and_missing_isd(self, tmp_path, monkeypatch, simind_y90_isd):
+        custom = tmp_path / "custom.isd"
+        custom.write_text("CONTINUOUS=10.0\n100.0 0.001\n110.0 0.002\n")
+        spec = y90.build_y90_spectrum(isd_path=custom)
+        assert spec.photons_per_decay == pytest.approx(0.003)
+        assert spec.format_isd().startswith("CONTINUOUS=10.0\n")
+        (tmp_path / "lines.isd").write_text("100.0 0.001\n")
+        with pytest.raises(ValueError, match="not a continuous spectrum"):
+            y90.build_y90_spectrum(isd_path=tmp_path / "lines.isd")
+        simind_y90_isd.unlink()
+        for variable in ("SIMIND_ROOT", "SIMIND_BIN", "SIMIND_DATA_DIR"):
+            monkeypatch.delenv(variable, raising=False)
+        monkeypatch.setenv("PATH", str(tmp_path))
+        with pytest.raises(FileNotFoundError, match="y90.isd"):
+            y90.build_y90_spectrum()
 
     def test_min_energy_truncation_and_window_fraction(self):
         full = y90.build_y90_spectrum("ebib")
@@ -55,12 +85,12 @@ class TestY90Spectrum:
         frac_full = full.ib_fraction_in_window(75.0, 225.0)
         frac_trunc = trunc.ib_fraction_in_window(75.0, 225.0)
         assert frac_full == pytest.approx(frac_trunc, rel=1e-12)
-        assert 0.25 < frac_full < 0.35
+        assert 0.22 < frac_full < 0.28
 
     def test_format_isd_omits_bremsstrahlung_cpd_header(self, tmp_path: Path):
         spec = y90.build_y90_spectrum("ebib", min_energy_kev=60.0)
         text = spec.format_isd()
-        assert text.startswith("CONTINUOUS=10.0\n")
+        assert text.startswith("CONTINUOUS=1.0\n")
         assert "BREMSSTRAHLUNG" not in text.upper()
         assert ".cpd" not in text.lower()
         out = spec.write_isd(tmp_path / "custom_y90.isd")
@@ -212,6 +242,53 @@ class TestConnectorSpectrumSettings:
         assert conn.config.get_value(11) == pytest.approx(8.0)
         assert conn.config.get_flag(7) is True
         assert spec.energies_kev[0] == pytest.approx(60.0)
+
+    def test_configure_with_source_moves_eb_and_scales_activity(self, tmp_path: Path):
+        conn = SimindPythonConnector(
+            configs.get("AnyScan.yaml"),
+            tmp_path,
+            "y90_src",
+            quantization_scale=1.0,
+        )
+        source = np.zeros((15, 15, 15), dtype=np.float32)
+        source[7, 7, 7] = 1.0
+        density = np.full_like(source, 1.85)  # bone: 1.62 times the EB photons
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            spec = y90.configure_y90_simind(
+                conn,
+                source=source,
+                density=density,
+                voxel_size_mm=2.0,
+                activity_mbq=100.0,
+                time_per_projection_s=20.0,
+            )
+        written = np.fromfile(tmp_path / "y90_src_src.smi", dtype=np.uint16)
+        written = written.reshape(source.shape).astype(float)
+        assert np.count_nonzero(written) > 1
+        ib_share = spec.ib_fraction_in_window(75.0, 225.0)
+        scale = ib_share + (1.0 - ib_share) * 1.62
+        assert conn.config.get_value(25) == pytest.approx(2000.0 * scale, rel=0.02)
+        assert conn.runtime_switches.switches["FI"] == "y90_ebib"
+
+    def test_configure_source_arguments(self, tmp_path: Path):
+        conn = SimindPythonConnector(configs.get("AnyScan.yaml"), tmp_path, "y90_arg")
+        source = np.ones((3, 3, 3))
+        with pytest.warns(UserWarning, match="stays at the decay"):
+            y90.configure_y90_simind(conn)
+        with pytest.raises(ValueError, match="density and activity_mbq"):
+            y90.configure_y90_simind(conn, source=source)
+        with pytest.raises(ValueError, match="need source"):
+            y90.configure_y90_simind(conn, activity_mbq=1.0)
+        with pytest.raises(ValueError, match="ebib"):
+            y90.configure_y90_simind(
+                conn, source=source, density=source, activity_mbq=1.0, component="eb"
+            )
+        adaptor = MagicMock(python_connector=conn)
+        with pytest.raises(ValueError, match="adaptor"):
+            y90.configure_y90_simind(
+                adaptor, source=source, density=source, activity_mbq=1.0
+            )
 
     def test_run_y90_two_component_scales_and_sums_projection_results(self):
         act = np.zeros((11, 11, 11), dtype=np.float32)

@@ -16,7 +16,7 @@ import shutil
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, Sequence, Union
 
 import numpy as np
 
@@ -101,8 +101,12 @@ def _require_positive_finite(name: str, value: Any) -> float:
     return float(value)
 
 
-def _find_zub_table() -> Path:
-    """Locate the phantom.zub code table in the installed SIMIND tree."""
+def find_simind_file(name: str, directories: Sequence[str] = ("smc_dir",)) -> Path:
+    """Locate a data file, such as ``y90.isd``, in the installed SIMIND tree.
+
+    Searches ``directories`` below ``SMC_DIR``'s parent, ``SIMIND_ROOT`` and the
+    folder of the SIMIND binary (``SIMIND_BIN`` or ``simind`` on the path).
+    """
     roots = []
     for variable in ("SIMIND_SMC_DIR", "SMC_DIR", "SIMIND_DATA_DIR"):
         directory = os.environ.get(variable)
@@ -121,14 +125,20 @@ def _find_zub_table() -> Path:
             roots.append(Path(located).resolve().parent)
 
     for base in roots:
-        for directory in ("tutorial", "smc_dir"):
-            candidate = base / directory / _ZUB_TABLE
+        for directory in directories:
+            candidate = base / directory / name
             if candidate.is_file():
                 return candidate
     raise FileNotFoundError(
-        f"Could not find SIMIND's {_ZUB_TABLE} code table; look for it in a "
-        "tutorial/ or smc_dir/ below SIMIND_ROOT, SMC_DIR or the simind binary"
+        f"Could not find SIMIND's {name}; look for it in "
+        f"{' or '.join(f'{d}/' for d in directories)} below SIMIND_ROOT, "
+        "SMC_DIR or the simind binary"
     )
+
+
+def _find_zub_table() -> Path:
+    """Locate the phantom.zub code table in the installed SIMIND tree."""
+    return find_simind_file(_ZUB_TABLE, ("tutorial", "smc_dir"))
 
 
 def _split_voxel_size(voxel_size_mm) -> tuple[float, float]:

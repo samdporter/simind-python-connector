@@ -13,6 +13,7 @@ from simind_python_connector import (
     ProjectionResult,
     SimindPythonConnector,
     configs,
+    isd_calculator,
     physics,
 )
 from simind_python_connector.core.types import ScoringRoutine
@@ -159,16 +160,7 @@ class TestRangeAndYieldModels:
 
 
 class TestDataDrivenTablesAndDecayChain:
-    def test_load_packaged_and_custom_bremsstrahlung_tables(self, tmp_path: Path):
-        y90_tbl = physics.load_bremsstrahlung_table("y90_bremsstrahlung.json")
-        assert y90_tbl.eb_spectrum_kev.size == 198
-        eb_c, ib_c = physics.build_bremsstrahlung_components(y90_tbl)
-        assert eb_c.name == "eb"
-        assert ib_c.name == "ib"
-        assert eb_c.range_cdf is not None and not eb_c.range_cdf.is_zero_range
-        assert ib_c.range_cdf is not None and ib_c.range_cdf.is_zero_range
-
-        # Synthetic second beta- emitter (e.g. Ho-166) loaded from a JSON path
+    def test_load_custom_bremsstrahlung_table(self, tmp_path: Path):
         custom_json = tmp_path / "ho166_test.json"
         custom_json.write_text(
             json.dumps(
@@ -196,6 +188,10 @@ class TestDataDrivenTablesAndDecayChain:
         assert spec.name == "ho166_ebib"
         assert spec.bin_width_kev == 20.0
         assert spec.energies_kev.tolist() == [60.0, 80.0, 100.0]
+        eb_c, ib_c = physics.build_bremsstrahlung_components(ho_tbl)
+        assert (eb_c.name, ib_c.name) == ("eb", "ib")
+        assert not eb_c.range_cdf.is_zero_range
+        assert ib_c.range_cdf.is_zero_range
 
     def test_ac225_multi_daughter_decay_chain_run_multi_component(self):
         shape = (21, 21, 21)
@@ -353,7 +349,7 @@ class TestDataDrivenTablesAndDecayChain:
 @pytest.mark.parametrize("component", ["eb", "ib", "ebib"])
 def test_bremsstrahlung_component_metadata_matches_selected_spectrum(component):
     spec = physics.build_bremsstrahlung_spectrum(
-        physics.load_bremsstrahlung_table("y90_bremsstrahlung.json"), component
+        isd_calculator.calculate("p32", [(1710.7, 1.0)], daughter_z=16), component
     )
     eb, ib = spec.metadata["eb_yield"], spec.metadata["ib_yield"]
     np.testing.assert_allclose(spec.yields_per_decay, eb + ib)
