@@ -71,7 +71,7 @@ def run(output: Path) -> Path:
             configs.get("AnyScan.yaml"),
             output_dir=component_dir,
             output_prefix=f"y90_liver_{component}",
-            target_photons_per_projection=1_000_000,
+            target_photons_per_projection=5_000_000,
         )
         connector.configure_acquisition(geometry)
         connector.configure_voxel_phantom(
@@ -81,7 +81,7 @@ def run(output: Path) -> Path:
             scoring_routine=ScoringRoutine.SCATTWIN,
             mu_map_type="density",
         )
-        connector.add_runtime_switch("RR", 731 if component == "eb" else 947)
+        connector.add_runtime_switch("RR", 1 if component == "eb" else 2)
         y90.configure_y90_simind(
             connector,
             component=component,

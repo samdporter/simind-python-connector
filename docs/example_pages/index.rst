@@ -24,6 +24,7 @@ Getting Started
    custom_configuration
    multi_window
    scattwin_vs_penetrate
+   y90_emission
 
 Phantoms & CT Conversion
 ------------------------
@@ -87,4 +88,3 @@ Synthetic SPECT examples
 
    dual_isotope_cardiac
    y90_post_radioembolization
-   y90_emission_range_benchmark

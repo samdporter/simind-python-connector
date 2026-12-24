@@ -26,10 +26,13 @@ reconstruction-package dependency. Follow :doc:`installation` to match the binar
     connector.add_runtime_switch("FI", "tc99m")
     connector.add_runtime_switch("CC", "ma-lehr")
     connector.add_runtime_switch("NN", 1)
-    connector.add_runtime_switch("RR", 12345)
+    connector.add_runtime_switch("RR", 42)
 
     outputs = connector.run()
     print(outputs["tot_w1"].projection.shape)
+
+Keep the ``RR`` seed small (below about 100): SIMIND run time grows with its
+value.
 
 ``configs.list()`` lists the bundled scanner presets (``Example.yaml``,
 ``AnyScan.yaml``, ``Discovery670.yaml``, ``MLD001_SCAN0.yaml``, and
@@ -82,35 +85,74 @@ simulated histories per view. It does not set the detected counts. Leave
 Y-90 bremsstrahlung
 ~~~~~~~~~~~~~~~~~~~
 
-The helper writes a combined external and internal bremsstrahlung spectrum
-and selects a 75–225 keV window. Both components originate at the source
-voxel in this example. Use ``y90.run_y90_two_component`` to model beta travel
-before external bremsstrahlung emission.
+SIMIND's own ``y90.isd`` sets the photon energies and photons per decay. The
+connector moves external bremsstrahlung away from the decay before SIMIND runs;
+see :doc:`example_pages/y90_emission`. The helper below sets the source,
+activity, spectrum and a 75–225 keV window:
 
 .. code-block:: python
 
-    sim = point_source("y90")
-    y90.configure_y90_simind(sim, collimator="ma-megp")
+    sim = SimindPythonConnector(
+        configs.get("Example.yaml"), "output/y90", "y90",
+        target_photons_per_projection=100_000,
+    )
+    y90.configure_y90_simind(
+        sim, source=source, density=density, voxel_size_mm=4.0,
+        activity_mbq=100.0, time_per_projection_s=20.0, collimator="ma-megp",
+    )
+    sim.add_config_value(29, 4)  # four views
     print(sim.run()["tot_w1"].projection.shape)
 
-One Ac-225 daughter line
-~~~~~~~~~~~~~~~~~~~~~~~~
+This is one SIMIND run. ``y90.run_y90_two_component`` simulates external and
+internal bremsstrahlung separately.
 
-This example models only the 218 keV line from Fr-221, using an illustrative
-yield of 0.114 photons per decay. For a decay chain, supply the spectra and
-relative activities of the daughters to ``physics.run_multi_component``.
-The package does not provide a calibrated Ac-225 preset.
+Ac-225 daughters
+~~~~~~~~~~~~~~~~
+
+Fr-221 and Bi-213 emit the useful photons, at the decay, so no distance is
+needed. Read their spectra from SIMIND's files. This example uses Fr-221 alone.
+For the whole chain, pass each daughter's spectrum, source map and relative
+activity to ``physics.run_multi_component``. The package does not provide a
+calibrated Ac-225 preset.
 
 .. code-block:: python
 
     sim = point_source("ac225")
-    line = physics.EmissionSpectrum("fr221", [218.0], [0.114], mode="discrete")
     physics.configure_simind_spectrum(
-        sim, line, window_low_kev=[196], window_high_kev=[240], collimator="ma-hegp"
+        sim, physics.read_isd("fr221"),
+        window_low_kev=[196], window_high_kev=[240], collimator="ma-hegp",
     )
     print(sim.run()["tot_w1"].projection.shape)
 
 Each example prints ``(4, 32, 32)`` for views, rows and columns.
+
+Other beta emitters
+~~~~~~~~~~~~~~~~~~~
+
+SIMIND's files for most beta emitters list only gamma rays and X-rays.
+``isd_calculator`` calculates the bremsstrahlung from the maximum beta energy,
+betas per decay and atomic number of the daughter, and writes a ``.isd`` file:
+
+.. code-block:: python
+
+    from simind_python_connector import isd_calculator
+
+    p32 = isd_calculator.calculate("p32", [(1710.7, 1.0)], daughter_z=16)
+    p32.write_isd("p32_brems.isd")
+    print(p32.eb_range_cdf.mean_radius_mm)  # mean distance from the decay
+
+List one ``(energy, betas per decay)`` pair for each beta branch. To move
+external bremsstrahlung away from the decay, pass
+``physics.build_bremsstrahlung_components(p32)`` to
+``physics.run_multi_component``. The same calculator runs from the command line:
+
+.. code-block:: bash
+
+    python -m simind_python_connector.isd_calculator p32 --daughter-z 16 \
+        --branch 1710.7 1.0 --output p32_brems.isd
+
+The absolute photon yield is less certain than the distances: for Y-90 the
+calculated spectrum is up to 28% below Lim et al. (2018).
 
 Phantoms, Geometry, and Activity
 --------------------------------
@@ -219,7 +261,7 @@ Runtime Control
     from simind_python_connector import RuntimeOperator
 
     outputs = connector.run(
-        RuntimeOperator(switches={"NN": 4, "RR": 12345})
+        RuntimeOperator(switches={"NN": 4, "RR": 42})
     )
 
 Invalid inputs raise ``ValueError`` or ``FileNotFoundError`` before managed
@@ -293,7 +335,7 @@ STIR and SIRF adaptors
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
     adaptor.add_runtime_switch("CA", 2)
-    adaptor.add_runtime_switch("RR", 12345)
+    adaptor.add_runtime_switch("RR", 42)
 
     adaptor.run()
     primary = adaptor.get_primary_output(window=1)
@@ -325,7 +367,7 @@ returns ``(view, bin, axial)`` ``torch.Tensor`` outputs, and exposes
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
     adaptor.add_runtime_switch("CA", 2)
-    adaptor.add_runtime_switch("RR", 12345)
+    adaptor.add_runtime_switch("RR", 42)
     adaptor.run()
 
     projections = adaptor.get_total_output(window=1).to(dtype=torch.float32)

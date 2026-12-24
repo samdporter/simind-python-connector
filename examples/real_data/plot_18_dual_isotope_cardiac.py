@@ -110,7 +110,7 @@ def run(output: Path) -> Path:
         connector.add_runtime_switch("NN", 1)
         # CA=0 returns total SCATTWIN counts for each energy window.
         connector.add_runtime_switch("CA", 0)
-        connector.add_runtime_switch("RR", 8127 if name == "mibi" else 8128)
+        connector.add_runtime_switch("RR", 1 if name == "mibi" else 2)
         return connector.run()
 
     result = run_multi_component(

@@ -5,8 +5,8 @@ Model post-radioembolisation Y-90 bremsstrahlung in a synthetic liver with
 transported external and local internal bremsstrahlung components.
 
 Run the standalone script with SIMIND available as ``simind`` or through
-``SIMIND_BIN``. It needs NumPy, SciPy, Matplotlib and the package's bundled
-Y-90 physics data; it does not require a clinical dataset or an imaging backend.
+``SIMIND_BIN``. It needs NumPy, SciPy and Matplotlib, but no clinical
+dataset or imaging backend.
 
 Download the script:
 :download:`plot_19_y90_post_radioembolization.py

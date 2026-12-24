@@ -110,9 +110,13 @@
     "_static/examples/y90_effective_energy/attenuation_maps.png"
    ]
   },
-  "example_pages/y90_emission_range_benchmark": {
-   "source": "scripts/benchmark_y90_emission_range.py",
-   "figures": []
+  "example_pages/y90_emission": {
+   "source": "examples/getting_started/plot_08_y90_emission.py",
+   "figures": [
+    "_static/examples/y90_emission/y90_spectrum.png",
+    "_static/examples/y90_emission/y90_point_source.png",
+    "_static/examples/y90_emission/y90_distance.png"
+   ]
   },
   "example_pages/y90_post_radioembolization": {
    "source": "examples/real_data/plot_19_y90_post_radioembolization.py",

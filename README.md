@@ -37,7 +37,7 @@ connector.set_energy_windows([126], [154], [0])
 connector.add_runtime_switch("FI", "tc99m")
 connector.add_runtime_switch("CC", "ma-lehr")
 connector.add_runtime_switch("NN", 1)
-connector.add_runtime_switch("RR", 12345)
+connector.add_runtime_switch("RR", 42)
 
 outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)

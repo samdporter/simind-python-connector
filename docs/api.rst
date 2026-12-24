@@ -135,6 +135,12 @@ Emission Spectra and Transport
    :members:
    :exclude-members: name, energies_kev, yields_per_decay, mode, bin_width_kev, metadata
 
+Bremsstrahlung Calculator
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: simind_python_connector.isd_calculator
+   :members:
+
 Y-90
 ~~~~
 

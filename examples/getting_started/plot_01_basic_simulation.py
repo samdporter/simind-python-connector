@@ -83,8 +83,8 @@ def run_case(seed: int, prefix: str) -> np.ndarray:
     return require_output_keys(outputs, "tot_w1")["tot_w1"].projection
 
 
-first = run_case(12345, "basic_seed_12345")
-second = run_case(54321, "basic_seed_54321")
+first = run_case(42, "basic_seed_42")
+second = run_case(43, "basic_seed_43")
 print(f"First projection shape: {first.shape}, sum: {float(first.sum()):.3f}")
 print(f"Second projection sum: {float(second.sum()):.3f}")
 print(f"Mean absolute difference: {float(np.mean(np.abs(second - first))):.4f}")

@@ -35,7 +35,7 @@ def build_small_phantom_zyx() -> tuple[np.ndarray, np.ndarray]:
 def add_standard_runtime(
     connector: SimindPythonConnector,
     photon_multiplier: int = 1,
-    seed: int = 12345,
+    seed: int = 42,
     nuclide: str = "y90_tissue",
     collimator: str | None = None,
 ) -> None:
