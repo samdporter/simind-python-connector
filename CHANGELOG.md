@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - Unreleased
+
+- Take Y-90 photon energies and photons per decay from SIMIND's own `y90.isd`,
+  instead of spectra from published tables. **Absolute Y-90 counts change:**
+  counts in a 120–250 keV window fall by about 45%.
+- Calculate the Y-90 emission distances, and the share of photons they apply to,
+  from the beta spectrum. Remove the distances taken from `y90.cpd`.
+- `y90.configure_y90_simind` accepts `source`, `density` and `activity_mbq`, and
+  then moves external bremsstrahlung away from the decay. It warns when used for
+  the combined spectrum without them.
+- `ib_scale` now changes only the share of internal bremsstrahlung, not the total.
+- Add `isd_calculator`, which writes the bremsstrahlung of any beta emitter as a
+  SIMIND `.isd` file, and `physics.read_isd`, which reads SIMIND's isotope files.
+- Remove the packaged table `y90_bremsstrahlung.json`.
+- Add a page comparing the Y-90 emission model with published values, and
+  synthetic dual-isotope cardiac and Y-90 post-radioembolisation examples.
+- Set the density border limit (Index 35) to 0 in the bundled configurations, so
+  material beyond air, such as the couch, attenuates photons. Counts change for
+  views through it.
+- Use small `RR` seeds in the examples; SIMIND run time grows with the seed value.
+
 ## [2.2.0] - 2026-12-23
 
 - Adjust v9 voxel density centring to half the density pixel size. Apply
