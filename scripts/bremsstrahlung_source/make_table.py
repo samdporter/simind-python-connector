@@ -1,9 +1,9 @@
 """Build the packaged electron bremsstrahlung table from Geant4 runs.
 
 1. Build ``brem.cc`` with CMake.
-2. For each electron energy ``E`` below, run ``./brem -src mono -E <E>
-   -mat G4_WATER -phys opt4 -cut 10 -split 50 -seed <E> -n <electrons>
-   -o <folder>/e<E>``, with 1000000 electrons, or 4000000 up to 250 keV.
+2. For each electron energy ``E`` below, run ``./brem -E <E> -seed <E>
+   -n <electrons> -o <folder>/e<E>``, with 1000000 electrons, or 4000000 up to
+   250 keV.
 3. ``python make_table.py <folder>`` updates ``data/bremsstrahlung.json``.
 """
 

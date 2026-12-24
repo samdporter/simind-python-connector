@@ -61,15 +61,7 @@ class TestY90Spectrum:
         assert no_ib.ib_photons_per_decay == 0.0
         assert more_ib.ib_photons_per_decay > ebib.ib_photons_per_decay
 
-    def test_custom_and_missing_isd(self, tmp_path, monkeypatch, simind_y90_isd):
-        custom = tmp_path / "custom.isd"
-        custom.write_text("CONTINUOUS=10.0\n100.0 0.001\n110.0 0.002\n")
-        spec = y90.build_y90_spectrum(isd_path=custom)
-        assert spec.photons_per_decay == pytest.approx(0.003)
-        assert spec.format_isd().startswith("CONTINUOUS=10.0\n")
-        (tmp_path / "lines.isd").write_text("100.0 0.001\n")
-        with pytest.raises(ValueError, match="not a continuous spectrum"):
-            y90.build_y90_spectrum(isd_path=tmp_path / "lines.isd")
+    def test_missing_simind_file(self, tmp_path, monkeypatch, simind_y90_isd):
         simind_y90_isd.unlink()
         for variable in ("SIMIND_ROOT", "SIMIND_BIN", "SIMIND_DATA_DIR"):
             monkeypatch.delenv(variable, raising=False)
@@ -274,7 +266,7 @@ class TestConnectorSpectrumSettings:
     def test_configure_source_arguments(self, tmp_path: Path):
         conn = SimindPythonConnector(configs.get("AnyScan.yaml"), tmp_path, "y90_arg")
         source = np.ones((3, 3, 3))
-        with pytest.warns(UserWarning, match="stays at the decay"):
+        with pytest.warns(UserWarning, match="does not move external"):
             y90.configure_y90_simind(conn)
         with pytest.raises(ValueError, match="density and activity_mbq"):
             y90.configure_y90_simind(conn, source=source)

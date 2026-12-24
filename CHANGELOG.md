@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Take Y-90 photon energies and photons per decay from SIMIND's own `y90.isd`,
   instead of spectra from published tables. **Absolute Y-90 counts change:**
-  counts in a 120–250 keV window fall by about 45%.
+  for medium- and high-energy collimators, detected counts in a 120–250 keV
+  window fall by about 45%. The Y-90 functions now need SIMIND's data files.
 - Calculate the Y-90 emission distances, and the share of photons they apply to,
   from the beta spectrum. Remove the distances taken from `y90.cpd`.
 - `y90.configure_y90_simind` accepts `source`, `density` and `activity_mbq`, and
@@ -19,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the combined spectrum without them.
 - `ib_scale` now changes only the share of internal bremsstrahlung, not the total.
 - Add `isd_calculator`, which writes the bremsstrahlung of any beta emitter as a
-  SIMIND `.isd` file, and `physics.read_isd`, which reads SIMIND's isotope files.
+  SIMIND `.isd` file.
+- Name SIMIND's own isotope files, such as `"fr221"`, in
+  `physics.EmissionComponent` and `physics.configure_simind_spectrum`.
 - Remove the packaged table `y90_bremsstrahlung.json`.
 - Add a page comparing the Y-90 emission model with published values, and
   synthetic dual-isotope cardiac and Y-90 post-radioembolisation examples.

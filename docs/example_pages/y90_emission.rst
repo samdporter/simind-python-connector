@@ -32,8 +32,9 @@ Y-90 bremsstrahlung has two parts:
    * - Everything after emission
      - SIMIND
 
-``y90.configure_y90_simind`` with ``source``, and ``y90.run_y90_two_component``,
-move EB before SIMIND runs. No SIMIND ``.cpd`` file is used.
+Use ``y90.configure_y90_simind`` with ``source`` for a Y-90 simulation. EB and IB
+then share one SIMIND run, which is approximate: the share of EB is averaged over
+the energy windows. :doc:`y90_post_radioembolization` runs them separately.
 
 ``isd_calculator`` combines the Y-90 beta spectrum with Geant4 results for single
 electron energies in water, so the same calculation works for other beta
@@ -48,7 +49,8 @@ Photons per decay
    :width: 100%
 
    Left: photons per decay in water. The simulation uses the solid line; the
-   dashed line is a check. Right: the share of photons that is EB.
+   dashed line is a check. The spike is positron annihilation at 511 keV. Right:
+   the share of photons that is EB.
 
 .. list-table:: Comparison with Lim et al.
    :header-rows: 1
@@ -90,10 +92,7 @@ Photons per decay
      - 33
 
 SIMIND's file does not say how its spectrum was made. Its size matches EB and IB
-together. The spike at 511 keV (6.4 × 10⁻⁵ photons per decay) matches positron
-annihilation from the rare Y-90 positron decays.
-
-The calculated IB is about one third below Lim et al., and the cause is
+together. The calculated IB is about one third below Lim et al., and the cause is
 not known. It affects only the EB share.
 
 Distance from the decay
@@ -140,15 +139,10 @@ Distance from the decay
      - 97.9
      - 99.9
 
-GATE places photons closer to the decay. Geant4's standard electron scattering
-model gives nearly the same distances as GATE. The package uses the more detailed
-``option4`` model, because it reproduces a known quantity better: the radius
-containing 90% of the beta energy in water is 5.4 mm in `Botta et al. (2011)
-<https://doi.org/10.1118/1.3586038>`_, 5.5 mm with ``option4`` and 4.8–4.9 mm
-with the standard model.
-
-One set of distances is used for all photon energies, although photons above
-800 keV are emitted closer to the decay (mean 1.5 mm, against 2.5 mm overall).
+GATE places photons slightly closer to the decay. Its distances match a simpler
+electron scattering model. The model used here is closer to the published radius
+containing 90% of the beta energy in water: 5.5 mm, against 5.4 mm in `Botta et
+al. (2011) <https://doi.org/10.1118/1.3586038>`_.
 
 Published values
 ----------------

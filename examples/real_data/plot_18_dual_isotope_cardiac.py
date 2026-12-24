@@ -14,7 +14,6 @@ from simind_python_connector.connectors import SimindPythonConnector
 from simind_python_connector.core.types import ScoringRoutine
 from simind_python_connector.physics import (
     EmissionComponent,
-    EmissionSpectrum,
     configure_simind_spectrum,
     run_multi_component,
 )
@@ -65,24 +64,17 @@ def run(output: Path) -> Path:
         axial_size_mm=VOXEL_MM,
         image_duration_s=20.0,
     )
-    spectra = {
-        "mibi": EmissionSpectrum(
-            "tc99m_mibi", np.array([140.5]), np.array([0.89]), "discrete", None
-        ),
-        "bmipp": EmissionSpectrum(
-            "i123_bmipp", np.array([159.0]), np.array([0.83]), "discrete", None
-        ),
-    }
     activity = perfusion + metabolism
     components = (
-        EmissionComponent("mibi", spectra["mibi"], activity_zyx=perfusion),
-        EmissionComponent("bmipp", spectra["bmipp"], activity_zyx=metabolism),
+        # "tc99m" and "i123" are SIMIND's own isotope files.
+        EmissionComponent("mibi", "tc99m", activity_zyx=perfusion),
+        EmissionComponent("bmipp", "i123", activity_zyx=metabolism),
     )
 
     def simulate(
         name: str,
         source: np.ndarray,
-        spectrum: EmissionSpectrum,
+        spectrum: str,
         act_mbq: float,
     ):
         connector = SimindPythonConnector(

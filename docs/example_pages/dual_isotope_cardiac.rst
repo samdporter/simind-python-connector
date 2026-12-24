@@ -11,11 +11,11 @@ geometry, with both energy windows recorded for each tracer.
    :width: 100%
 
    Left, relative source activity. The four detector images show the first
-   view on a shared count scale. Across six views, I-123 accounted for about 31%
+   view on a shared count scale. Across six views, I-123 accounted for 31–32%
    of counts at 126–154 keV and 99% at 154–184 keV (SIMIND V8 and V9.1 beta).
 
-The model includes only the dominant 140.5 and 159 keV lines. It illustrates
-cross-talk and perfusion/metabolism mismatch, not clinical camera performance.
+Photon energies come from SIMIND's ``tc99m`` and ``i123`` files. The example
+illustrates cross-talk and perfusion/metabolism mismatch, not clinical camera performance.
 See `Ko et al. <https://pubmed.ncbi.nlm.nih.gov/25217037/>`_ for clinical
 dual-isotope imaging with these tracers.
 

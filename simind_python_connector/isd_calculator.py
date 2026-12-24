@@ -88,8 +88,8 @@ def beta_spectrum(
                 f"maximum beta energy must be in ({_FIRST_KEV:.0f}, {highest:.0f}] "
                 f"keV, got {endpoint!r}"
             )
-        if not (math.isfinite(intensity) and intensity >= 0.0):
-            raise ValueError(f"betas per decay must be >= 0, got {intensity!r}")
+        if not (math.isfinite(intensity) and intensity > 0.0):
+            raise ValueError(f"betas per decay must be > 0, got {intensity!r}")
 
     energy = np.arange(0.5, max(endpoint for endpoint, _ in branches), 1.0)
     w = 1.0 + energy / _ELECTRON_KEV
@@ -240,7 +240,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         help="maximum beta energy and betas per decay; repeat for each branch",
     )
     parser.add_argument("--unique-first-forbidden", action="store_true")
-    parser.add_argument("--component", choices=("ebib", "eb", "ib"), default="ebib")
     parser.add_argument("--output", type=Path, help="default: <name>_brems.isd")
     args = parser.parse_args(argv)
     table = calculate(
@@ -250,11 +249,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         unique_first_forbidden=args.unique_first_forbidden,
     )
     output = args.output or Path(f"{args.name}_brems.isd")
-    print(table.write_isd(output, args.component))
+    print(table.write_isd(output))
 
 
 if __name__ == "__main__":
     main()
 
 
-__all__ = ["beta_spectrum", "calculate", "csda_range_cm", "main"]
+__all__ = ["calculate"]

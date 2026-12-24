@@ -18,7 +18,6 @@ import numpy as np
 
 from simind_python_connector.connectors.python_connector import (
     ProjectionResult,
-    find_simind_file,
 )
 from simind_python_connector.core.config import RuntimeSwitches
 from simind_python_connector.core.types import ScoringRoutine
@@ -201,36 +200,6 @@ class EmissionSpectrum:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(self.format_isd(), encoding="utf-8")
         return out_path
-
-
-def read_isd(source: Union[str, Path]) -> EmissionSpectrum:
-    """Read a SIMIND ``.isd`` file.
-
-    ``source`` is a path, or the name of an isotope file in SIMIND's ``smc_dir``
-    such as ``"y90"``, ``"fr221"`` or ``"bi213"``.
-    """
-    path = Path(source)
-    if path.suffix != ".isd":
-        path = find_simind_file(f"{source}.isd")
-    width = None
-    rows = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line.upper().startswith("CONTINUOUS="):
-            width = float(line.split("=", 1)[1])
-        elif line and "=" not in line and ":" not in line:
-            rows.append([float(value) for value in line.split()[:2]])
-    if not rows:
-        raise ValueError(f"{path} contains no photon energies")
-    energies, yields = np.array(rows).T
-    return EmissionSpectrum(
-        name=path.stem,
-        energies_kev=energies,
-        yields_per_decay=yields,
-        mode="discrete" if width is None else "continuous",
-        bin_width_kev=width,
-        metadata={"source": str(path)},
-    )
 
 
 @dataclass(frozen=True)
@@ -614,10 +583,14 @@ def apply_isotropic_wepl_transport(
 
 @dataclass(frozen=True)
 class EmissionComponent:
-    """One emission component in a single-isotope or decay-chain simulation."""
+    """One emission component in a single-isotope or decay-chain simulation.
+
+    ``spectrum`` is an :class:`EmissionSpectrum`, or the name of one of SIMIND's
+    own isotope files, such as ``"fr221"``.
+    """
 
     name: str
-    spectrum: EmissionSpectrum
+    spectrum: Union[EmissionSpectrum, str]
     range_cdf: Optional[RadialRangeCDF] = None
     yield_model: Optional[TissueYieldModel] = None
     activity_weight: float = 1.0
@@ -673,7 +646,7 @@ def _unwrap_connector(connector: Any) -> Any:
 
 def configure_simind_spectrum(
     connector: Any,
-    spectrum: EmissionSpectrum,
+    spectrum: Union[EmissionSpectrum, str],
     *,
     window_low_kev: Sequence[float],
     window_high_kev: Sequence[float],
@@ -681,9 +654,12 @@ def configure_simind_spectrum(
     backscatter_cm: Optional[float] = None,
     collimator: Optional[str] = None,
     isd_prefix: Optional[str] = None,
-) -> Path:
-    """Write ``spectrum`` into ``connector``'s output dir and configure SIMIND.
+) -> Optional[Path]:
+    """Set the photon spectrum and energy windows of a simulation.
 
+    ``spectrum`` is the name of one of SIMIND's own isotope files, such as
+    ``"fr221"``, or an :class:`EmissionSpectrum`, which is written to the
+    connector's output directory. Returns the path of the written file, if any.
     Set Index 83 to zero so SIMIND preserves the requested scatter order.
     """
     core = _unwrap_connector(connector)
@@ -697,7 +673,8 @@ def configure_simind_spectrum(
     )
     core._validate_output_prefix(core.output_prefix)
     validate_energy_window_prefix(core.output_prefix)
-    prefix = isd_prefix or spectrum.name
+    simind_file = isinstance(spectrum, str)
+    prefix = spectrum if simind_file else isd_prefix or spectrum.name
     if (
         not isinstance(prefix, str)
         or not prefix
@@ -736,8 +713,9 @@ def configure_simind_spectrum(
         # Short SMCs omit trailing zero-valued indices, which SIMIND's writer
         # already pads. Materialize the slots for the cutoff and scoring routine.
         config.data.extend([0.0] * (84 - len(config.data)))
-    isd_path = Path(core.output_dir) / f"{prefix}.isd"
-    spectrum.write_isd(isd_path)
+    isd_path = None
+    if not simind_file:
+        isd_path = spectrum.write_isd(Path(core.output_dir) / f"{prefix}.isd")
 
     connector.add_runtime_switch("FI", prefix)
     connector.add_config_value(1, -ref_energy)
@@ -874,7 +852,7 @@ class MultiComponentResult:
 
 def run_multi_component(
     run_component_fn: Callable[
-        [str, np.ndarray, EmissionSpectrum, float], dict[str, Any]
+        [str, np.ndarray, Union[EmissionSpectrum, str], float], dict[str, Any]
     ],
     components: Sequence[EmissionComponent],
     activity_zyx: Any,
@@ -909,9 +887,8 @@ def run_multi_component(
         raise ValueError("Effective component activity must be finite and >= 0")
     active_outputs: dict[str, dict[str, Any]] = {}
     for comp in comp_tuple:
-        if (
-            component_activity[comp.name] > 0.0
-            and comp.spectrum.photons_per_decay > 0.0
+        if component_activity[comp.name] > 0.0 and (
+            isinstance(comp.spectrum, str) or comp.spectrum.photons_per_decay > 0.0
         ):
             active_outputs[comp.name] = run_component_fn(
                 comp.name,
@@ -946,9 +923,9 @@ class BremsstrahlungTable:
     references: dict[str, str] = field(default_factory=dict)
     ib_photons_per_decay: Optional[np.ndarray] = None
 
-    def write_isd(self, path: Union[str, Path], component: str = "ebib") -> Path:
-        """Write the EB, IB or combined spectrum as a SIMIND ``.isd`` file."""
-        return build_bremsstrahlung_spectrum(self, component).write_isd(path)
+    def write_isd(self, path: Union[str, Path]) -> Path:
+        """Write the combined spectrum as a SIMIND ``.isd`` file."""
+        return build_bremsstrahlung_spectrum(self).write_isd(path)
 
     def ib_fraction_at_energies(
         self, energies_kev: np.ndarray, ib_scale: float = 1.0
@@ -1133,6 +1110,5 @@ __all__ = [
     "configure_simind_spectrum",
     "load_bremsstrahlung_table",
     "prepare_component_maps",
-    "read_isd",
     "run_multi_component",
 ]

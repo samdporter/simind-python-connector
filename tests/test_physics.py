@@ -346,6 +346,35 @@ class TestDataDrivenTablesAndDecayChain:
         assert conn.config.get_flag(7) is True
 
 
+def test_simind_isotope_files_are_used_by_name(tmp_path: Path):
+    conn = SimindPythonConnector(configs.get("Example.yaml"), tmp_path, "chain")
+    windows = dict(window_low_kev=[196.0], window_high_kev=[240.0])
+    assert physics.configure_simind_spectrum(conn, "fr221", **windows) is None
+    assert conn.runtime_switches.switches["FI"] == "fr221"
+    assert not list(tmp_path.glob("*.isd"))
+
+    calls = []
+
+    def run(name, source, spectrum, activity_mbq):
+        calls.append((name, spectrum, activity_mbq))
+        return {"tot_w1": np.full(2, activity_mbq)}
+
+    act = np.ones((3, 3, 3))
+    result = physics.run_multi_component(
+        run,
+        [
+            physics.EmissionComponent("fr221", "fr221"),
+            physics.EmissionComponent("tl209", "tl209", activity_weight=0.0209),
+        ],
+        act,
+        act,
+        (4.0,) * 3,
+        total_activity_mbq=10.0,
+    )
+    assert calls == [("fr221", "fr221", 10.0), ("tl209", "tl209", pytest.approx(0.209))]
+    np.testing.assert_allclose(result.total_outputs["tot_w1"], 10.209)
+
+
 @pytest.mark.parametrize("component", ["eb", "ib", "ebib"])
 def test_bremsstrahlung_component_metadata_matches_selected_spectrum(component):
     spec = physics.build_bremsstrahlung_spectrum(

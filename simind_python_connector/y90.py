@@ -27,7 +27,6 @@ from simind_python_connector.physics import (
     build_bremsstrahlung_components,
     build_bremsstrahlung_spectrum,
     configure_simind_spectrum,
-    read_isd,
     run_multi_component,
 )
 
@@ -40,41 +39,38 @@ def _calculated() -> BremsstrahlungTable:
     )
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=4)
 def _split_simind_spectrum(path: Path, ib_scale: float) -> BremsstrahlungTable:
-    """Split the photons of a SIMIND ``.isd`` file into EB and IB."""
-    total = read_isd(path)
-    if total.mode != "continuous":
-        raise ValueError(f"{path} is not a continuous spectrum")
+    """Split the photons of SIMIND's ``y90.isd`` into EB and IB."""
+    header, rows = path.read_text(encoding="utf-8").split("\n", 1)
+    width = float(header.partition("CONTINUOUS=")[2])
+    energies, photons = np.array(rows.split(), dtype=np.float64).reshape(-1, 2).T
     calculated = _calculated()
     ratio = ib_scale * calculated.ib_photons_per_decay
     share = ratio / (calculated.eb_photons_per_decay + ratio)
     centres = calculated.eb_spectrum_kev + calculated.bin_width_kev / 2.0
-    ib_share = np.interp(total.energies_kev + total.bin_width_kev / 2.0, centres, share)
+    ib_share = np.interp(energies + width / 2.0, centres, share)
     return replace(
         calculated,
-        eb_spectrum_kev=total.energies_kev,
-        eb_photons_per_decay=total.yields_per_decay * (1.0 - ib_share),
-        ib_photons_per_decay=total.yields_per_decay * ib_share,
-        ib_fraction_knots_kev=total.energies_kev,
+        eb_spectrum_kev=energies,
+        eb_photons_per_decay=photons * (1.0 - ib_share),
+        ib_photons_per_decay=photons * ib_share,
+        ib_fraction_knots_kev=energies,
         ib_fraction_values=ib_share,
-        bin_width_kev=total.bin_width_kev,
+        bin_width_kev=width,
         references={**calculated.references, "spectrum": str(path)},
     )
 
 
-def y90_table(
-    ib_scale: float = 1.0, isd_path: Optional[Union[str, Path]] = None
-) -> BremsstrahlungTable:
+def y90_table(ib_scale: float = 1.0) -> BremsstrahlungTable:
     """Return SIMIND's Y-90 spectrum split into EB and IB, with EB distances.
 
-    ``ib_scale`` multiplies the calculated IB before the split; EB + IB always
-    equals the file. ``isd_path`` replaces SIMIND's ``y90.isd``.
+    ``ib_scale`` multiplies the calculated IB before the split. EB + IB always
+    equals SIMIND's file.
     """
     if not math.isfinite(ib_scale) or ib_scale < 0.0:
         raise ValueError(f"ib_scale must be finite and >= 0, got {ib_scale!r}")
-    path = find_simind_file("y90.isd") if isd_path is None else Path(isd_path)
-    return _split_simind_spectrum(path.resolve(), float(ib_scale))
+    return _split_simind_spectrum(find_simind_file("y90.isd"), float(ib_scale))
 
 
 @dataclass(frozen=True)
@@ -161,14 +157,13 @@ def build_y90_spectrum(
     ib_scale: float = 1.0,
     min_energy_kev: float = 30.0,
     max_energy_kev: Optional[float] = None,
-    isd_path: Optional[Union[str, Path]] = None,
 ) -> Y90Spectrum:
     """Return the EB, IB or combined (``"ebib"``) part of SIMIND's Y-90 spectrum.
 
-    See :func:`y90_table` for ``ib_scale`` and ``isd_path``.
+    See :func:`y90_table` for ``ib_scale``.
     """
     spec = build_bremsstrahlung_spectrum(
-        y90_table(ib_scale, isd_path),
+        y90_table(ib_scale),
         component=component,
         min_energy_kev=min_energy_kev,
         max_energy_kev=max_energy_kev,
@@ -184,11 +179,10 @@ def y90_components(
     include_tissue_yield: bool = True,
     tissue_yield_map: Optional[np.ndarray] = None,
     carrier_eb_scale: float = 1.0,
-    isd_path: Optional[Union[str, Path]] = None,
 ) -> tuple[EmissionComponent, EmissionComponent]:
     """Return Y-90 ``(eb_component, ib_component)`` for :func:`run_multi_component`."""
     return build_bremsstrahlung_components(
-        y90_table(ib_scale, isd_path),
+        y90_table(ib_scale),
         min_energy_kev=min_energy_kev,
         max_energy_kev=max_energy_kev,
         include_tissue_yield=include_tissue_yield,
@@ -322,6 +316,7 @@ def configure_y90_simind(
     voxel_size_mm: Union[float, Sequence[float]] = 4.0,
     activity_mbq: Optional[float] = None,
     time_per_projection_s: float = 1.0,
+    include_tissue_yield: bool = True,
     component: str = "ebib",
     ib_scale: float = 1.0,
     min_energy_kev: float = 60.0,
@@ -331,36 +326,31 @@ def configure_y90_simind(
     backscatter_cm: Optional[float] = None,
     collimator: Optional[str] = "ma-mlegp",
     isd_prefix: Optional[str] = None,
-    isd_path: Optional[Union[str, Path]] = None,
-    **beta_range_kwargs: Any,
 ) -> Y90Spectrum:
     """Set up a Y-90 simulation: source, activity, spectrum and energy windows.
 
     Pass the activity map as ``source`` (z, y, x), ``density`` in g/cm^3 and
-    ``activity_mbq``. EB is moved away from the decay before the source is
-    written, so do not call ``configure_voxel_phantom`` or ``set_activity``
-    yourself. One SIMIND run then covers EB and IB, sharing the average EB:IB
-    ratio of the energy windows. :func:`run_y90_two_component` runs them
-    separately instead.
+    ``activity_mbq``. This moves EB away from the decay, writes the phantom and
+    sets the activity, so do not call ``configure_voxel_phantom`` or
+    ``set_activity`` as well. EB and IB share one SIMIND run, using their average
+    ratio in the energy windows.
 
-    Without ``source``, only the spectrum and windows are set and EB stays at the
-    decay; this warns for the combined spectrum. ``beta_range_kwargs`` go to
-    :func:`apply_isotropic_beta_range`.
+    Without ``source``, only the spectrum and windows are set.
     """
     spec = build_y90_spectrum(
         component=component,
         ib_scale=ib_scale,
         min_energy_kev=min_energy_kev,
         max_energy_kev=max_energy_kev,
-        isd_path=isd_path,
     )
     if source is None:
-        if density is not None or activity_mbq is not None or beta_range_kwargs:
+        if density is not None or activity_mbq is not None:
             raise ValueError("density and activity_mbq need source")
         if component == "ebib":
             warnings.warn(
-                "External bremsstrahlung stays at the decay. Pass source, density "
-                "and activity_mbq to move it.",
+                "This call does not move external bremsstrahlung away from the "
+                "decay. Pass source, density and activity_mbq, or move it first "
+                "with y90.apply_isotropic_beta_range.",
                 UserWarning,
                 stacklevel=2,
             )
@@ -383,7 +373,7 @@ def configure_y90_simind(
             ib_fraction=spec.ib_fraction_in_window(
                 min(window_low_kev), max(window_high_kev)
             ),
-            **beta_range_kwargs,
+            include_tissue_yield=include_tissue_yield,
         )
         connector.configure_voxel_phantom(
             maps.combined_map, density, voxel_size_mm, mu_map_type="density"
@@ -430,7 +420,6 @@ def run_y90_two_component(
     include_tissue_yield: bool = True,
     tissue_yield_map: Optional[np.ndarray] = None,
     carrier_eb_scale: float = 1.0,
-    isd_path: Optional[Union[str, Path]] = None,
     **beta_range_kwargs: Any,
 ) -> Y90TwoComponentResult:
     """Run exact two-component Y-90 simulation via :func:`run_multi_component`."""
@@ -441,7 +430,6 @@ def run_y90_two_component(
         include_tissue_yield=include_tissue_yield,
         tissue_yield_map=tissue_yield_map,
         carrier_eb_scale=carrier_eb_scale,
-        isd_path=isd_path,
     )
     eb_spec = _wrap_y90_spectrum(eb_comp.spectrum, ib_scale)
     ib_spec = _wrap_y90_spectrum(ib_comp.spectrum, ib_scale)

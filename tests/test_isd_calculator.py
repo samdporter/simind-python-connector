@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from simind_python_connector import isd_calculator, physics
+from simind_python_connector import isd_calculator
 
 
 pytestmark = pytest.mark.unit
@@ -77,26 +77,12 @@ def test_command_line_writes_isd(tmp_path, capsys):
         ["p32", "--daughter-z", "16", "--branch", "1710.7", "1", "--output", str(path)]
     )
     assert str(path) in capsys.readouterr().out
-    spectrum = physics.read_isd(path)
+    header, rows = path.read_text().split("\n", 1)
+    photons = np.array(rows.split(), dtype=float).reshape(-1, 2)[:, 1]
     table = isd_calculator.calculate("p32", [(1710.7, 1.0)], daughter_z=16)
     total = table.eb_photons_per_decay + table.ib_photons_per_decay
-    np.testing.assert_allclose(spectrum.yields_per_decay, total, rtol=1e-4)
-    assert spectrum.bin_width_kev == 10.0
-
-
-def test_read_isd_by_name_and_as_lines(tmp_path, monkeypatch):
-    smc_dir = tmp_path / "smc_dir"
-    smc_dir.mkdir()
-    (smc_dir / "fr221.isd").write_text("# comment\nhalflife:0.08\n218.12 0.1142\n")
-    monkeypatch.delenv("SIMIND_SMC_DIR", raising=False)
-    monkeypatch.setenv("SMC_DIR", str(smc_dir))
-    spectrum = physics.read_isd("fr221")
-    assert spectrum.mode == "discrete"
-    assert spectrum.energies_kev.tolist() == [218.12]
-    assert spectrum.yields_per_decay.tolist() == [0.1142]
-    (tmp_path / "empty.isd").write_text("# nothing\n")
-    with pytest.raises(ValueError, match="no photon energies"):
-        physics.read_isd(tmp_path / "empty.isd")
+    assert header == "CONTINUOUS=10.0"
+    np.testing.assert_allclose(photons, total, rtol=1e-4)
 
 
 @pytest.mark.parametrize(
@@ -105,7 +91,7 @@ def test_read_isd_by_name_and_as_lines(tmp_path, monkeypatch):
         ([], 40, "empty"),
         ([(2278.5, 1.0)], 0, "daughter_z"),
         ([(3000.0, 1.0)], 40, "maximum beta energy"),
-        ([(1000.0, -1.0)], 40, "betas per decay"),
+        ([(1000.0, 0.0)], 40, "betas per decay"),
     ],
 )
 def test_invalid_arguments(branches, daughter_z, match):

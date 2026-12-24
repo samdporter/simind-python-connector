@@ -58,8 +58,8 @@ result has ``None`` for both paths. Individual runs keep their files.
 Y-90 and Ac-225
 ---------------
 
-Run these blocks in order after :doc:`installation`. Both examples
-use a point source in water. The photon target sets the approximate number of
+Run these blocks in order after :doc:`installation`. Both examples use a point
+source in water. The photon target sets the approximate number of
 simulated histories per view. It does not set the detected counts. Leave
 ``NN`` unset so the connector can choose it.
 
@@ -73,22 +73,13 @@ simulated histories per view. It does not set the detected counts. Leave
     density = np.ones_like(source)  # water, g/cm³
 
 
-    def point_source(name):
-        sim = SimindPythonConnector(
-            configs.get("Example.yaml"), f"output/{name}", name,
-            target_photons_per_projection=100_000,
-        )
-        sim.configure_voxel_phantom(source, density, 4.0, mu_map_type="density")
-        sim.add_config_value(29, 4)  # four views
-        return sim
-
 Y-90 bremsstrahlung
 ~~~~~~~~~~~~~~~~~~~
 
 SIMIND's own ``y90.isd`` sets the photon energies and photons per decay. The
 connector moves external bremsstrahlung away from the decay before SIMIND runs;
-see :doc:`example_pages/y90_emission`. The helper below sets the source,
-activity, spectrum and a 75–225 keV window:
+see :doc:`example_pages/y90_emission`. This helper sets the source, activity,
+spectrum and a 75–225 keV window:
 
 .. code-block:: python
 
@@ -103,28 +94,49 @@ activity, spectrum and a 75–225 keV window:
     sim.add_config_value(29, 4)  # four views
     print(sim.run()["tot_w1"].projection.shape)
 
-This is one SIMIND run. ``y90.run_y90_two_component`` simulates external and
-internal bremsstrahlung separately.
-
-Ac-225 daughters
+Several isotopes
 ~~~~~~~~~~~~~~~~
 
-Fr-221 and Bi-213 emit the useful photons, at the decay, so no distance is
-needed. Read their spectra from SIMIND's files. This example uses Fr-221 alone.
-For the whole chain, pass each daughter's spectrum, source map and relative
-activity to ``physics.run_multi_component``. The package does not provide a
-calibrated Ac-225 preset.
+``physics.run_multi_component`` simulates each isotope with its own source map
+and spectrum, then adds the projections. Name SIMIND's isotope files directly.
+This example simulates two Ac-225 daughters, with 40% of the Bi-213 elsewhere:
 
 .. code-block:: python
 
-    sim = point_source("ac225")
-    physics.configure_simind_spectrum(
-        sim, physics.read_isd("fr221"),
-        window_low_kev=[196], window_high_kev=[240], collimator="ma-hegp",
-    )
-    print(sim.run()["tot_w1"].projection.shape)
+    bi213 = 0.6 * source
+    bi213[16, 16, 22] = 0.4
+    isotopes = [
+        physics.EmissionComponent("fr221", "fr221", activity_zyx=source),
+        physics.EmissionComponent("bi213", "bi213", activity_zyx=bi213),
+    ]
 
-Each example prints ``(4, 32, 32)`` for views, rows and columns.
+
+    def simulate(name, activity, spectrum, activity_mbq):
+        sim = SimindPythonConnector(
+            configs.get("Example.yaml"), f"output/{name}", name,
+            target_photons_per_projection=100_000,
+        )
+        sim.configure_voxel_phantom(activity, density, 4.0, mu_map_type="density")
+        sim.set_activity(activity_mbq, time_per_projection_s=20.0)
+        sim.add_config_value(29, 4)  # four views
+        physics.configure_simind_spectrum(
+            sim, spectrum, window_low_kev=[196, 396], window_high_kev=[240, 484],
+            collimator="ma-hegp",
+        )
+        return sim.run()
+
+
+    result = physics.run_multi_component(
+        simulate, isotopes, source, density, (4.0, 4.0, 4.0), total_activity_mbq=1.0
+    )
+    print(result.total_outputs["tot_w1"].projection.shape)
+    print(result.component_outputs["bi213"]["tot_w1"].projection.sum())
+
+Use ``activity_weight`` for branching, such as 0.0209 for Tl-209. The gamma rays
+are emitted at the decay, so nothing is moved. The package does not provide a
+calibrated Ac-225 preset. See also :doc:`example_pages/dual_isotope_cardiac`.
+
+Both examples print ``(4, 32, 32)`` for views, rows and columns.
 
 Other beta emitters
 ~~~~~~~~~~~~~~~~~~~
