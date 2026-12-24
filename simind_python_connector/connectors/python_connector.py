@@ -204,13 +204,94 @@ def _same_real_file(a: Path, b: Path) -> bool:
     return (a_stat.st_dev, a_stat.st_ino) == (b_stat.st_dev, b_stat.st_ino)
 
 
+def _quantize_source_to_target(
+    source_array: np.ndarray,
+    target_photons: int,
+) -> tuple[np.ndarray, int, float]:
+    """Quantize a non-negative source map toward ``target_photons`` per projection.
+
+    Keeps ``NN = 1`` until the peak voxel reaches ``MAX_SOURCE`` (32767) and
+    only increases ``NN`` to the minimum integer multiplier required when
+    ``target_photons`` exceeds the maximum ``int16`` voxel sum. A single scale
+    keeps equal source weights equal after rounding, so some budgets cannot
+    be represented exactly.
+    """
+    source_max = float(source_array.max())
+    if source_max <= 0.0:
+        return np.zeros(source_array.shape, dtype=np.uint16), 1, 0.0
+
+    norm = source_array.astype(np.float64) / source_max
+    nz = norm[norm > 0.0]
+
+    def _smi_sum(scale: float) -> int:
+        return int(
+            np.clip(np.round(nz * (scale * MAX_SOURCE)), 0, MAX_SOURCE)
+            .astype(np.uint64)
+            .sum()
+        )
+
+    f_max = _smi_sum(1.0)
+    if target_photons <= f_max:
+        nn = 1
+        target_smi = float(target_photons)
+    else:
+        nn = int(math.ceil(target_photons / f_max))
+        target_smi = float(target_photons) / nn
+
+    nz_sum = float(nz.sum())
+    s0 = min(1.0, target_smi / max(nz_sum * MAX_SOURCE, 1e-30))
+    s0_sum = _smi_sum(s0)
+    if s0_sum < target_smi:
+        lo = s0
+        hi = min(1.0, max(s0 * 2.0, 1.0 / MAX_SOURCE))
+        while hi < 1.0 and _smi_sum(hi) < target_smi:
+            lo = hi
+            hi = min(1.0, hi * 2.0)
+    else:
+        lo = 0.0
+        hi = s0
+
+    best_scale = hi
+    best_err = float("inf")
+    for cand_scale, cand_sum in ((lo, _smi_sum(lo)), (hi, _smi_sum(hi))):
+        if cand_sum >= 1:
+            err = abs(cand_sum - target_smi)
+            if err < best_err:
+                best_err = err
+                best_scale = cand_scale
+
+    for _ in range(36):
+        mid = 0.5 * (lo + hi)
+        mid_sum = _smi_sum(mid)
+        if mid_sum >= 1:
+            err = abs(mid_sum - target_smi)
+            if err < best_err:
+                best_err = err
+                best_scale = mid
+        if mid_sum < target_smi:
+            lo = mid
+        elif mid_sum > target_smi:
+            hi = mid
+        else:
+            best_scale = mid
+            break
+
+    source_u16 = np.clip(
+        np.round(norm * (best_scale * MAX_SOURCE)), 0, MAX_SOURCE
+    ).astype(np.uint16)
+    return source_u16, nn, float(best_scale)
+
+
 @dataclass(frozen=True)
 class ProjectionResult:
-    """Projection array together with the header and binary file references."""
+    """Projection array with file references when backed by SIMIND output.
+
+    In-memory sums of component projections have no header or data path.
+    """
 
     projection: np.ndarray
-    header_path: Path
-    data_path: Path
+    header_path: Optional[Path]
+    data_path: Optional[Path]
     metadata: dict[str, str]
 
 
@@ -232,6 +313,9 @@ class SimindPythonConnector(BaseConnector):
         output_prefix: str = "output",
         quantization_scale: float = DEFAULT_QUANTIZATION_SCALE,
         simind_version: Optional[int] = None,
+        *,
+        target_photons_per_projection: Optional[int] = None,
+        center_config_voxel_maps: bool = True,
     ) -> None:
         """Initialize a SIMIND connector.
 
@@ -248,8 +332,18 @@ class SimindPythonConnector(BaseConnector):
                 increases ``int16`` source-map dynamic range/precision: leave
                 ``NN = 1`` and raise ``quantization_scale`` up to ``1.0`` first,
                 and only raise ``NN > 1`` once ``quantization_scale == 1.0``.
+            center_config_voxel_maps: Centre unshifted v9 configuration-defined
+                voxel maps. Set False to preserve all raw configuration shifts,
+                including explicit zero shifts.
             simind_version: Target SIMIND major version (8 or 9); defaults to
                 the ``SIMIND_VERSION`` environment variable or ``8``.
+            target_photons_per_projection: Optional positive integer specifying
+                an approximate budget of ``NN * sum(source_u16)`` histories per
+                projection. Uses one scale for the source map, so equally active
+                voxels keep equal weights after rounding. Warns if rounding
+                puts the configured budget more than 1% from the target.
+                Overrides ``quantization_scale`` and selects ``NN`` automatically
+                unless a per-run runtime switch overrides it.
         """
         self.logger = logging.getLogger(__name__)
         version_value = (
@@ -284,6 +378,27 @@ class SimindPythonConnector(BaseConnector):
         ):
             raise ValueError(scale_error)
 
+        if target_photons_per_projection is not None:
+            if (
+                isinstance(target_photons_per_projection, (bool, np.bool_))
+                or not isinstance(target_photons_per_projection, numbers.Integral)
+                or int(target_photons_per_projection) < 1
+            ):
+                raise ValueError(
+                    "target_photons_per_projection must be a positive integer"
+                )
+            self.target_photons_per_projection: Optional[int] = int(
+                target_photons_per_projection
+            )
+        else:
+            self.target_photons_per_projection = None
+
+        self._resolved_target_nn: Optional[int] = None
+        self._last_source_weight_sum: Optional[int] = None
+        self._last_photon_multiplier: Optional[int] = None
+        self._last_effective_quantization_scale: Optional[float] = None
+
+        self.center_config_voxel_maps = center_config_voxel_maps
         self.config = self._initialize_config(config_source)
         self.runtime_switches = RuntimeSwitches()
         self.executor = SimindExecutor()
@@ -300,6 +415,23 @@ class SimindPythonConnector(BaseConnector):
         self._phantom_saved_flags: dict[int, bool] = {}
         self._phantom_saved_values: dict[int, Any] = {}
         self._orbit_source_paths: tuple[Path, ...] = ()
+
+    @property
+    def last_photons_per_projection(self) -> Optional[int]:
+        """Voxel-source histories per projection using the last reported NN."""
+        if self._last_source_weight_sum is None or self._last_photon_multiplier is None:
+            return None
+        return self._last_source_weight_sum * self._last_photon_multiplier
+
+    @property
+    def last_photon_multiplier(self) -> Optional[int]:
+        """Configured voxel-source ``NN``, updated with the multiplier used in a run."""
+        return self._last_photon_multiplier
+
+    @property
+    def last_effective_quantization_scale(self) -> Optional[float]:
+        """Effective quantization scale used for the last configured voxel source."""
+        return self._last_effective_quantization_scale
 
     @staticmethod
     def _validate_output_prefix(prefix: str) -> None:
@@ -536,17 +668,44 @@ class SimindPythonConnector(BaseConnector):
         # Quantize before mutating the configuration or writing inputs so a
         # scale that erases the source cannot leave a half-written run behind.
         source_max = float(source_array.max())
-        if source_max > 0:
-            source_scaled = (
-                source_array / source_max * (MAX_SOURCE * self.quantization_scale)
+        target_photons = self.target_photons_per_projection
+        if target_photons is not None:
+            source_u16, resolved_nn, eff_scale = _quantize_source_to_target(
+                source_array, target_photons
             )
+            nn_value = resolved_nn
         else:
-            source_scaled = np.zeros_like(source_array)
-        source_u16 = np.clip(np.round(source_scaled), 0, MAX_SOURCE).astype(np.uint16)
-        if source_max > 0 and not source_u16.any():
+            if source_max > 0:
+                source_scaled = (
+                    source_array / source_max * (MAX_SOURCE * self.quantization_scale)
+                )
+            else:
+                source_scaled = np.zeros_like(source_array)
+            source_u16 = np.clip(np.round(source_scaled), 0, MAX_SOURCE).astype(
+                np.uint16
+            )
+            resolved_nn = None
+            eff_scale = self.quantization_scale
+            nn_value = int(self.runtime_switches.switches.get("NN", 1))
+        source_weight_sum = int(source_u16.sum(dtype=np.uint64))
+        if source_max > 0 and source_weight_sum == 0:
             raise ValueError(
                 "quantization_scale rounds the non-zero source to all zeros; "
                 "increase quantization_scale."
+            )
+        photons_per_projection = source_weight_sum * nn_value
+        if (
+            target_photons is not None
+            and source_weight_sum > 0
+            and abs(photons_per_projection - target_photons) * 100 > target_photons
+        ):
+            warnings.warn(
+                f"target_photons_per_projection={target_photons:,} requested, "
+                f"but source-map quantization yields {photons_per_projection:,} "
+                "photon histories per projection (more than 1% from the target). "
+                "Equal source weights are rounded together.",
+                UserWarning,
+                stacklevel=2,
             )
 
         # Reset after validation so an invalid input cannot clear an earlier
@@ -619,6 +778,10 @@ class SimindPythonConnector(BaseConnector):
         cfg.set_data_file(5, dns_prefix)
 
         self._phantom_mode = "voxel"
+        self._resolved_target_nn = resolved_nn
+        self._last_source_weight_sum = source_weight_sum
+        self._last_photon_multiplier = nn_value
+        self._last_effective_quantization_scale = eff_scale
         return source_path, density_path
 
     def _density_from_mu_map(
@@ -856,8 +1019,8 @@ class SimindPythonConnector(BaseConnector):
     ) -> RuntimeSwitches:
         """Validate the effective switch set and orbit without writing files.
 
-        Builds the persistent+runtime switch set run() starts from (operator
-        values override persistent ones and None removes them) and serialises
+        Builds the switch set run() starts from (operator values override
+        automatic and persistent ones, and None removes them) and serialises
         it through the executor, so an illegal switch is rejected before
         phantom inputs, an acquisition orbit or a config are written. run()
         may add a run-local FW for a connector-written window and rechecks the
@@ -885,6 +1048,12 @@ class SimindPythonConnector(BaseConnector):
         run_switches_holder = RuntimeSwitches()
         for key, value in self.runtime_switches.switches.items():
             run_switches_holder.set_switch(key, value)
+        if (
+            self._phantom_mode == "voxel"
+            and self.target_photons_per_projection is not None
+            and self._resolved_target_nn is not None
+        ):
+            run_switches_holder.set_switch("NN", self._resolved_target_nn)
         if runtime_operator is not None:
             for key, value in runtime_operator.switches.items():
                 run_switches_holder.set_switch(key, value)
@@ -918,6 +1087,119 @@ class SimindPythonConnector(BaseConnector):
                     f"destination {destination}; refusing to overwrite it"
                 )
 
+    def _voxel_offsets(self, switches: dict) -> tuple[tuple[int, float], ...]:
+        if self._phantom_mode == "voxel":
+            di = switches.get("DI", 0)
+            density_direction = self.config.get_value(32)
+            orientation = switches.get("OR")
+            if di != 0 or density_direction != 0 or orientation is not None:
+                if self.simind_version == 9:
+                    raise ValueError(
+                        "v9 voxel centring requires DI=0, Index32=0 and default OR"
+                    )
+                warnings.warn(
+                    "DI, Index 32 or OR change the voxel-map orientation, which "
+                    "this connector's geometry (and the STIR/SIRF templates) "
+                    "assumes is the default. SIMIND v8 accepts them silently, so "
+                    "the projections may not match the voxel geometry. Use DI=0, "
+                    "Index32=0 and no OR unless you mean to.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+        if self.simind_version != 9:
+            return ()
+
+        def is_map(code: float, slot: int) -> bool:
+            if code in (-1, -5):
+                return True
+            names = {-2: "vox_man", -3: "vox_brn", -4: "vox_man3"}
+            if code not in names:
+                return False
+            try:
+                return Path(self.config.get_data_file(slot)).stem.lower() == names[code]
+            except (KeyError, TypeError, ValueError):
+                return False
+
+        default_orientation = (
+            self.config.get_value(32) == 0
+            and switches.get("DI", 0) == 0
+            and switches.get("OR") is None
+        )
+        if self._phantom_mode == "voxel":
+            # Config values can be changed after configure_voxel_phantom().
+            # Only map components need the voxel-coordinate correction.
+            source_map = is_map(self.config.get_value(15), 6)
+            density_map = is_map(self.config.get_value(14), 5)
+        elif self._phantom_mode == "library" and default_orientation:
+            source_map = is_map(self.config.get_value(15), 6)
+            density_map = is_map(self.config.get_value(14), 5)
+        elif (
+            self._phantom_mode is None
+            and self.center_config_voxel_maps
+            and default_orientation
+        ):
+            # Preserve each component's explicit shifts independently.
+            source_map = (
+                is_map(self.config.get_value(15), 6)
+                and all(self.config.get_value(i) == 0 for i in (16, 17, 18))
+                and switches.get("PU") is None
+            )
+            density_map = is_map(self.config.get_value(14), 5) and all(
+                self.config.get_value(i) == 0 for i in (36, 37, 39)
+            )
+        else:
+            return ()
+
+        if source_map and switches.get("PU") is not None:
+            # /PU changes source coordinates to pixel units. Preserve the
+            # caller's coordinates and continue centring the density map.
+            warnings.warn(
+                "With /PU, source shifts are in pixel units and must be set "
+                "by the caller. The connector leaves them unchanged.",
+                UserWarning,
+                stacklevel=3,
+            )
+            source_map = False
+
+        offsets = []
+        if source_map:
+            try:
+                if "PX" in switches:
+                    source_pixel_cm = float(switches["PX"])
+                else:
+                    # SIMIND defaults the source pixel size to Index 31.
+                    source_pixel_cm = float(self.config.get_value(31))
+            except (TypeError, ValueError, ZeroDivisionError):
+                source_pixel_cm = 0.0
+            if math.isfinite(source_pixel_cm) and source_pixel_cm > 0:
+                offsets.extend(((17, source_pixel_cm), (18, -source_pixel_cm)))
+        if density_map and (self._phantom_mode == "voxel" or self.config.get_flag(11)):
+            try:
+                density_pixel_cm = 0.5 * float(self.config.get_value(31))
+            except (TypeError, ValueError):
+                density_pixel_cm = 0.0
+            # v9 density maps need a half-pixel shift for mirror-symmetric
+            # attenuation. The source map uses its full pixel size.
+            if math.isfinite(density_pixel_cm) and density_pixel_cm > 0:
+                offsets.extend(((36, density_pixel_cm), (37, -density_pixel_cm)))
+        return tuple(offsets)
+
+    def _offset_config(
+        self, offsets: tuple[tuple[int, float], ...]
+    ) -> SimulationConfig:
+        config = copy.deepcopy(self.config)
+        for index, offset in offsets:
+            config.set_value(index, config.get_value(index) + offset)
+        return config
+
+    def config_for_export(self) -> SimulationConfig:
+        """Copy the configuration with voxel centring for the selected SIMIND version.
+
+        Use this when writing an SMC for a separate SIMIND invocation. Use the
+        same runtime switches as the connector, including the source pixel size.
+        """
+        return self._offset_config(self._voxel_offsets(self.runtime_switches.switches))
+
     def run(
         self,
         runtime_operator: Optional[RuntimeOperator] = None,
@@ -948,10 +1230,10 @@ class SimindPythonConnector(BaseConnector):
         # existing default-named scattwin.win is never selected implicitly.
         window_file = self._resolve_window_file(routine, run_switches_holder)
 
-        nn = run_switches_holder.switches.get("NN")
+        nn = int(run_switches_holder.switches.get("NN", 1))
         if (
             self._phantom_mode == "voxel"
-            and nn is not None
+            and self.target_photons_per_projection is None
             and nn > 1
             and self.quantization_scale < 1.0
         ):
@@ -972,43 +1254,27 @@ class SimindPythonConnector(BaseConnector):
             and platform.system() == "Linux"
         ):
             warnings.warn(
-                "SIMIND v9.0 on Linux can abort in SCATTWIN or silently return "
-                "corrupted projections. Use SIMIND v8; v9 support is "
-                "experimental and unvalidated in this release (planned for 2.1.0).",
+                "Earlier SIMIND v9.0 Linux builds could crash or silently corrupt "
+                "SCATTWIN projections. Check the build date in the .res file. "
+                "The 23 December 2026 Intel build passed our smoke tests.",
                 RuntimeWarning,
                 stacklevel=2,
             )
 
-        v9_voxel_offsets = None
-        if self._phantom_mode == "voxel":
-            di = run_switches_holder.switches.get("DI", 0)
-            density_direction = self.config.get_value(32)
-            orientation = run_switches_holder.switches.get("OR")
-            if di != 0 or density_direction != 0 or orientation is not None:
-                if self.simind_version == 9:
-                    raise ValueError(
-                        "v9 voxel centring requires DI=0, Index32=0 and default OR"
-                    )
-                warnings.warn(
-                    "DI, Index 32 or OR change the voxel-map orientation, which "
-                    "this connector's geometry (and the STIR/SIRF templates) "
-                    "assumes is the default. SIMIND v8 accepts them silently, so "
-                    "the projections may not match the voxel geometry. Use DI=0, "
-                    "Index32=0 and no OR unless you mean to.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-        if self.simind_version == 9 and self._phantom_mode == "voxel":
-            source_pixel_cm = float(
-                run_switches_holder.switches.get("PX", self.config.get_value(31))
+        try:
+            cutoff_kev = float(self.config.get_value(83))
+        except (IndexError, TypeError, ValueError):
+            cutoff_kev = 0.0
+        if cutoff_kev != 0.0:
+            warnings.warn(
+                f"Index 83 (CutoffEnergy)={cutoff_kev:g} sets MaxScatterOrder "
+                "to 10. Set Index 83 to 0 to control scatter order explicitly, "
+                "including primary-only runs (/SC:0).",
+                UserWarning,
+                stacklevel=2,
             )
-            density_pixel_cm = float(self.config.get_value(31))
-            v9_voxel_offsets = (
-                (17, source_pixel_cm),
-                (18, -source_pixel_cm),
-                (36, density_pixel_cm),
-                (37, -density_pixel_cm),
-            )
+
+        voxel_offsets = self._voxel_offsets(run_switches_holder.switches)
 
         if self._phantom_mode is None:
             self.logger.warning(
@@ -1113,12 +1379,9 @@ class SimindPythonConnector(BaseConnector):
         self.config.set_flag(5, True)
         self.config.set_flag(14, True)
 
-        run_config = self.config
-        if v9_voxel_offsets is not None:
-            run_config = copy.deepcopy(self.config)
-            for index, offset in v9_voxel_offsets:
-                run_config.set_value(index, run_config.get_value(index) + offset)
-
+        run_config = (
+            self._offset_config(voxel_offsets) if voxel_offsets else self.config
+        )
         config_path = self.output_dir / self.output_prefix
         run_config.save_file(config_path)
 
@@ -1131,6 +1394,8 @@ class SimindPythonConnector(BaseConnector):
             timeout=timeout,
             **mpi_kwargs,
         )
+        if self._phantom_mode == "voxel":
+            self._last_photon_multiplier = nn
 
         header_files = self._ensure_interfile_headers()
         header_files = header_files + self._derive_primary_headers(
@@ -1278,7 +1543,7 @@ class SimindPythonConnector(BaseConnector):
                 rest = path.stem[len(sub_prefix) :]
                 base = rest.removesuffix("_tmpl")
                 if (
-                    re.fullmatch(r"(?:tot|sca|pri|air)_w\d+", base)
+                    re.fullmatch(r"(?:tot|sca|pri|air|ai2)_w\d+", base)
                     or re.fullmatch(r"component_\d+", rest)
                     or re.fullmatch(r"b\d{2}", base)
                     or base in _PENETRATE_SLUGS

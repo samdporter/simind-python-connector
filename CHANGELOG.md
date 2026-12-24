@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
+- Adjust v9 voxel density centring to half the density pixel size. Apply
+  centring to supported library and configuration-defined maps, preserving
+  existing raw component shifts. Set `center_config_voxel_maps=False` to keep
+  raw shifts unchanged.
+- Simulate Y-90 bremsstrahlung with the bundled spectrum and optional beta transport.
+- Combine user-supplied spectra and activity maps for decay chains such as Ac-225.
+- Set an approximate photon budget per view with `target_photons_per_projection`.
+- Warn when an energy cutoff sets the maximum scatter order to 10 on v8 or v9.
+- Correct v9 voxel centring in the list-mode example and clear stale v9 air images.
+
 ## [2.1.0] - 2026-12-10
 
 A feature release on 2.0.4.

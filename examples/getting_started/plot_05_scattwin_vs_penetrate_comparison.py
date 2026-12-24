@@ -1,7 +1,7 @@
 """Compare SCATTWIN and PENETRATE scoring on one hot-sphere phantom.
 
 Both routines score the same histories with the same phantom, window, history
-multiplier and seed. SCATTWIN needs ``CA=2`` to split primary and scatter;
+multiplier and seed. SCATTWIN uses ``CA=2`` for primary and scatter on v8 and v9.
 PENETRATE needs ``CA=0`` and writes its components separately. The totals agree
 by construction, so the useful comparison is the component decomposition and
 the count-preservation check.
@@ -83,6 +83,7 @@ def run_case(prefix: str, scoring_routine: int) -> dict[str, object]:
     connector.add_config_value(77, 32)
     connector.add_config_value(53, 1)
     connector.set_energy_windows([75.0], [225.0], [0])
+    # Index 1 is positive, so this is a monoenergetic comparison.
     connector.add_runtime_switch("FI", "y90_tissue")
     connector.add_runtime_switch("CC", "ma-megp")
     connector.add_runtime_switch("NN", PHOTON_MULTIPLIER)

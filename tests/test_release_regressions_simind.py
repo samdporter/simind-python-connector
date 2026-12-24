@@ -1,6 +1,6 @@
 """Real-SIMIND regression smokes for the diagnostics/boundary port.
 
-Run against SIMIND v8 with the executable on ``PATH`` and ``SIMIND_VERSION=8``.
+Put SIMIND on ``PATH`` and set ``SIMIND_VERSION`` to match the executable.
 The component cases need a build supporting SCATTWIN CA=2.
 
 The SCATTWIN window smokes run the same 16^3 / four-view / mostly-zero point

@@ -45,6 +45,34 @@ Input and Output Layouts
 See :doc:`geometry` for start-angle conventions, header selection, and
 DICOM-to-PyTomography frame mapping.
 
+SIMIND versions and component outputs
+--------------------------------------
+
+The Python, STIR and SIRF interfaces accept ``simind_version``. Set it to
+the installed major version and pair the binary with its own ``smc_dir``.
+See :ref:`simind-version-compatibility` for centring and execution limitations.
+
+SCATTWIN defaults to ``CA=0`` and returns total output only. To request
+components through either adaptor, set the switch before running.
+
+.. code-block:: python
+
+   adaptor.add_runtime_switch("CA", 2)
+   outputs = adaptor.run()
+   primary = adaptor.get_primary_output()
+   scatter = adaptor.get_scatter_output()
+
+For order-0 windows, the connector derives a missing primary or scatter
+component when the required native component is available. Native CA outputs
+vary by SIMIND version. Getters raise ``KeyError`` when the requested output
+is unavailable. See :doc:`usage` for CA settings and MPI configuration.
+
+MPI uses a separate matching ``simind_mpi`` executable and ``mpirun``. With
+``set_mpi(processes, split_projections=True)``, the number of views must be
+divisible by the process count. PENETRATE is not supported in this mode.
+Without splitting, a fixed ``RR`` is rejected for multiple processes because
+it can duplicate histories. Use ``set_mpi(None)`` for serial execution.
+
 Reconstructing with STIR or SIRF SPECTUB
 ----------------------------------------
 

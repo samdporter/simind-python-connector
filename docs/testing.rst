@@ -84,6 +84,25 @@ Put SIMIND on ``PATH``, then run either profile:
 Feature validation
 ------------------
 
+Before quantitative use, check the installed executable with an extended
+source. The following smoke test checks three separated axial bands in two
+independent serial runs and compares pooled spatial distributions. It does not
+establish quantitative accuracy. Set ``SIMIND_MPI_BIN`` to the matching MPI
+binary to additionally compare two split-projection ranks against serial.
+
+.. code-block:: bash
+
+    export SIMIND_BIN="/path/to/simind"
+    export SMC_DIR="/path/to/smc_dir/"
+    export SIMIND_VERSION=8  # use 9 for V9
+    export PATH="$(dirname "$SIMIND_BIN"):$PATH"
+    unset SIMIND_MPI_BIN  # serial only, including inherited settings
+    python -m pytest tests/validation/test_extended_source.py -v
+
+    # Optional, with a matching MPI build and mpirun installed
+    export SIMIND_MPI_BIN="/path/to/matching/simind_mpi"
+    python -m pytest tests/validation/test_extended_source.py -v
+
 ``tests/validation`` holds one module per feature. Each case runs a small
 SIMIND simulation, compares the result with a stated tolerance, and appends the
 measured value to ``output/validation/<engine>.jsonl``. Release validation runs

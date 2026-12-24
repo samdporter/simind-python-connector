@@ -49,6 +49,6 @@ Choosing an Entry Point
 Next Steps
 ----------
 
-- Set up SIMIND v8 and optional extras in :doc:`installation`.
+- Set up SIMIND and optional extras in :doc:`installation`.
 - Learn the Python API and adaptor patterns in :doc:`usage`.
 - Check axis and start-angle conventions across packages in :doc:`geometry`.

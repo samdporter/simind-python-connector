@@ -70,6 +70,24 @@ order—SIRF from ``voxel_sizes()``, STIR from 1-based ``get_grid_spacing()``
 
 - **Axis centring**: SIMIND centres the phantom on the rotation axis, so source
   and mu-map images must be centred on the axis (as SIRF/STIR SPECT images are).
+  With the default map orientation, the map columns and rows correspond to
+  SIMIND's y and z axes. Index 31 gives the density pixel size in cm. The
+  source pixel size defaults to Index 31 and can be overridden with ``/PX``.
+
+  The connector translates between the array and SIMIND map conventions
+  before projection. It previously applied a one-pixel correction to each
+  map. On the tested build, this displaced the density map relative to the
+  source and gave different primary counts for physically mirrored setups.
+  The test used the 23 December 2026 Linux build and ran without STIR. It
+  does not establish a defect in SIMIND itself.
+
+  For v9, the connector adds source shifts of (+PX, −PX) cm to indices
+  17 and 18 and density shifts of (+Index31/2, −Index31/2) cm to indices
+  36 and 37. The v8 behaviour is unchanged. For configuration-defined
+  maps with default orientation, each component with an existing nonzero
+  shift is left unchanged. Set ``center_config_voxel_maps=False`` to preserve
+  explicit zero shifts too. When ``/PU`` is used, source shifts are in pixel
+  units and must be set by the caller. The connector leaves them unchanged.
 - **Voxel shape**: Slice thickness may differ from in-plane pixel size (set via
   ``TH`` and ``PX``), but in-plane pixels must be square because Index 31 and
   ``PX`` take a single value. Slices themselves can be non-square: columns
@@ -172,9 +190,11 @@ template before writing outputs under a copy of the template header:
 SIMIND v8 vs v9
 ---------------
 
-SIMIND v8 is the supported default. The v9 path (``simind_version=9``) is
-experimental and unvalidated: v9 uses a different transverse origin for voxel
-maps, so the connector adds source shifts to Indexes 17/18 and density offsets
-to Indexes 36/37. This requires the default orientation (``DI=0``, density
+SIMIND v9 corrected the voxel origin (v9 manual, p. 66). To keep the same
+physical coordinates as v8, the connector adjusts source positions (Indices
+17 and 18) and density positions (Indices 36 and 37) in the exported v9
+configuration. This requires the default orientation (``DI=0``, density
 Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
-before launch. Analytic phantoms and v8 voxel maps are unaffected.
+before launch for connector-managed voxel phantoms. Configuration-defined and
+library maps with non-default orientations retain their raw shifts. Analytic
+phantoms and v8 voxel maps are unaffected.

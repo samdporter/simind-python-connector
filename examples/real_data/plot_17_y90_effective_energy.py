@@ -137,8 +137,9 @@ def acquire_detected_spectrum(
     connector.add_runtime_switch("FI", "y90")
     connector.add_runtime_switch("CC", "ma-mlegp")
     connector.set_activity(160.8, 40.0)
-    config = connector.get_config()
-    config.set_value(84, 2)
+    # List mode runs outside connector.run(), so export the centred voxel maps.
+    config = connector.config_for_export()
+    config.set_value(84, 2)  # LIST_MODE
     config.set_flag(3, False)
     config.set_flag(5, True)
     config.set_flag(14, True)

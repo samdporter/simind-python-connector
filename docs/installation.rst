@@ -44,11 +44,65 @@ For local development from a git checkout:
 SIMIND Installation
 -------------------
 
-This project is independent of and not affiliated with Lund University or the
-SIMIND project. Download and license SIMIND separately from the official site:
+This connector is independent of Lund University. SIMIND is licensed separately.
+Download the `SIMIND executable and manual <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_
+from Lund University. Use the executable and ``smc_dir`` from the same build.
 
-- `SIMIND Monte Carlo Program <https://www.msf.lu.se/en/research/simind-monte-carlo-program>`_
-- `SIMIND Manual <https://www.msf.lu.se/en/research/simind-monte-carlo-program/manual>`_
+.. _simind-version-compatibility:
+
+SIMIND version compatibility
+----------------------------
+
+SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
+Both versions can be used through the Python, STIR and SIRF interfaces.
+
+Users should select the ``simind_version`` corresponding to their installed
+executable. The connector applies version-specific voxel centring corrections
+and preserves user-selected SIMIND runtime switches.
+
+.. list-table:: Version differences
+   :header-rows: 1
+   :widths: 24 38 38
+
+   * - Setting
+     - V8
+     - V9
+   * - Voxel centring
+     - Default geometry
+     - Version-specific source and density offsets
+   * - Voxel orientation
+     - Non-default orientation can misalign connector geometry
+     - Connector-managed voxel phantoms require ``DI=0``, Index 32 = 0
+       and no ``OR`` override
+   * - SCATTWIN ``CA=1``
+     - Total, air and scatter
+     - Total and air
+   * - SCATTWIN ``CA=2``
+     - Total, air, primary and scatter
+     - Total, air, primary, scatter and ``ai2``
+
+The table describes native outputs from the tested builds. For order-0 windows
+the connector can derive a missing component from the available components.
+Use ``CA=2`` to request native primary output. See :doc:`usage` for details.
+
+Projection corruption has been observed with certain SIMIND V9 builds,
+including the macOS ARM64 V9.1 beta MPI executable. Simulations may complete
+successfully while producing incorrect projection distributions. Users should
+validate their installed executable and execution mode using an extended source
+before quantitative use.
+
+The affected macOS ARM64 V9.1 beta MPI build was dated 22 December 2026.
+
+.. warning::
+
+   Earlier V9 Linux Intel builds could abort or exit normally with corrupted
+   SCATTWIN projections. The 23 December build passed the recorded smoke
+   checks. See :doc:`simind_validation` for the recorded checks.
+
+The connector does not automatically substitute simulation engines or override
+the selected execution mode. Run the spatial check described in :doc:`testing`
+for the installed executable. MPI users should also select the matching MPI
+binary and run the MPI check.
 
 Runtime Environment and v8/v9 Setup
 -----------------------------------
@@ -63,27 +117,24 @@ release:
   path) or on ``PATH``.
 - ``SMC_DIR``: path to that release's ``smc_dir`` data directory. SIMIND
   requires a **trailing slash** on ``SMC_DIR``.
-- ``SIMIND_VERSION``: ``8`` (default, supported) or ``9`` (experimental). An
+- ``SIMIND_VERSION``: ``8`` (default) or ``9``. An
   explicit ``simind_version`` argument on a connector or adaptor overrides this
   variable.
 
+For a new Linux installation using the tested V9.1 beta Intel build:
+
 .. code-block:: bash
 
-    export SIMIND_BIN="/path/to/simind-v8/simind"
-    export SIMIND_MPI_BIN="/path/to/simind-v8/simind_mpi"  # optional
-    export SMC_DIR="/path/to/simind-v8/smc_dir/"
-    export SIMIND_VERSION=8
+    export SIMIND_BIN="/path/to/simind-v9/simind"
+    export SIMIND_MPI_BIN="/path/to/simind-v9/simind_mpi"  # optional
+    export SMC_DIR="/path/to/simind-v9/smc_dir/"
+    export SIMIND_VERSION=9
 
-``SIMIND_VERSION`` controls voxel-map origin centring, so using the wrong
-version displaces the source and density maps.
+The connector defaults to v8 for compatibility with existing installations.
+For v8, change all paths above to your v8 installation and set
+``SIMIND_VERSION=8``. This setting controls :doc:`voxel centring <geometry>`.
+It does not select or detect the executable.
 
-.. warning::
-
-   SIMIND v8 is the supported engine. SIMIND v9 is experimental and unvalidated:
-   the v9.0 Linux Intel build can abort or exit normally with silently corrupted
-   SCATTWIN projections (see :doc:`simind_validation`), and v9 voxel-map
-   centring rejects non-default orientations (requires ``DI=0``, Index 32 = 0,
-   and no ``OR`` override).
 
 Repo/Docker Layout
 ------------------

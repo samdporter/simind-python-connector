@@ -17,8 +17,7 @@ output/validation/v8-linux.jsonl. The cases run in Docker (python image,
 then sirf image, then pytomography image).
 --feature NAME runs tests/validation/test_NAME.py and replaces only that
 feature's records; without it the engine file is rebuilt from scratch.
-SIMIND v9 is experimental and unvalidated in this release; it is planned for
-2.1.0, so the release runner accepts only v8.
+SIMIND v9 is experimental. The release runner accepts only v8.
 USAGE
 }
 
@@ -49,7 +48,7 @@ case "$ENGINE" in
     v8) ;;
     v9|v9-macos)
         echo "SIMIND v9 is experimental and unvalidated in this release;" \
-            "release validation runs v8 only. v9 is planned for 2.1.0." >&2
+            "release validation runs v8 only." >&2
         exit 2
         ;;
     *)

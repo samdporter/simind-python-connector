@@ -1,7 +1,26 @@
 # SIMIND validation
 
-SIMIND v8 is supported. V9 is experimental: the Linux build can abort or return
-corrupted projections. Use v8 for supported workflows.
+SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
+Projection corruption has been observed with certain V9 builds, including the
+macOS ARM64 V9.1 beta MPI executable dated 22 December 2026. Validate the
+installed executable and execution mode with the extended-source spatial check
+described in {doc}`testing` before quantitative use.
+
+The release tables below cover SIMIND v8 on Linux.
+
+## SIMIND v9 on Linux
+
+The Intel builds dated 8 October and 15 December 2026 crashed in four SCATTWIN
+smoke tests. The 23 December V9.1 beta Intel build completed all four and passed 15 connector
+regression tests. It also passed the voxel-centring checks on both detector axes.
+These results apply to the tested builds.
+
+The smoke tests used an off-centre Tc-99m point in a 24 × 24 × 24 water-equivalent
+grid with 4 mm voxels, 30,000 histories per view and a 126–154 keV window.
+We tested `CA=0` at 16 views, `CA=1` at 4 views and `CA=2` at 4 and 16 views.
+The 16-view `CA=2` total projections had a Pearson correlation of 0.966 with v8.
+
+## Scope of v8 validation
 
 The tables report measured values and acceptance thresholds. Smoke cases check
 execution and coarse consistency, not quantitative accuracy. Absolute detector

@@ -98,6 +98,14 @@ def build_subset_objectives(
     return SubsetObjectives(functions, data, view_indices, linear_models)
 
 
+def _subset_additive_dependencies() -> tuple[Any, Any]:
+    """Load the optional SIRF storage class and CIL objective lazily."""
+    import sirf.STIR as sirf
+    from cil.optimisation.functions import KullbackLeibler
+
+    return sirf.AcquisitionData, KullbackLeibler
+
+
 def set_subset_additive(
     objectives: SubsetObjectives,
     full_additive: Any,
@@ -114,9 +122,6 @@ def set_subset_additive(
     before subsetting; leaves memory storage selected and does not modify the
     caller's object.
     """
-    import sirf.STIR as sirf
-    from cil.optimisation.functions import KullbackLeibler
-
     if block_function is not None and len(block_function.functions) != len(
         objectives.functions
     ):
@@ -125,14 +130,15 @@ def set_subset_additive(
             f"expected {len(objectives.functions)}"
         )
 
-    sirf.AcquisitionData.set_storage_scheme("memory")
+    acquisition_data_type, kl_type = _subset_additive_dependencies()
+    acquisition_data_type.set_storage_scheme("memory")
     full_additive = full_additive.clone()
     updated = []
     for function, b, views in zip(
         objectives.functions, objectives.data, objectives.view_indices
     ):
         eta = full_additive.get_subset(views).maximum(eta_floor)
-        kl = KullbackLeibler(b=b, eta=eta)
+        kl = kl_type(b=b, eta=eta)
         function.function = kl
         updated.append(kl)
     if block_function is not None:

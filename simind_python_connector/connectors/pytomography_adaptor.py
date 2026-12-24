@@ -77,6 +77,7 @@ class PyTomographySimindAdaptor(BaseConnector):
         mu_map_type: str = "attenuation",
         mu_map_energy_kev: Optional[float] = None,
         simind_version: Optional[int] = None,
+        target_photons_per_projection: Optional[int] = None,
     ) -> None:
         if torch is None:
             raise ImportError(
@@ -89,6 +90,11 @@ class PyTomographySimindAdaptor(BaseConnector):
             raise ValueError(
                 f"scoring_routine must not be a boolean, got {scoring_routine!r}"
             )
+        if target_photons_per_projection is not None and photon_multiplier != 1:
+            raise ValueError(
+                "Cannot specify both photon_multiplier != 1 and "
+                "target_photons_per_projection"
+            )
 
         self.python_connector = SimindPythonConnector(
             config_source=config_source,
@@ -96,6 +102,7 @@ class PyTomographySimindAdaptor(BaseConnector):
             output_prefix=output_prefix,
             quantization_scale=quantization_scale,
             simind_version=simind_version,
+            target_photons_per_projection=target_photons_per_projection,
         )
         self.output_dir = Path(output_dir).expanduser().resolve()
         self.output_prefix = output_prefix

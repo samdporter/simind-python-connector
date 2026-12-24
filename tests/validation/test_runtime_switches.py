@@ -1,4 +1,4 @@
-"""Runtime switches CA, FW and X1-X6 against the SIMIND v8 manual.
+"""Runtime switches CA, FW and X1-X6. CA output sets differ between v8 and v9.
 
 v8 manual (simind_manual.pdf): CA p.27-28, FW p.29, Xn p.39.
 """
@@ -74,7 +74,9 @@ def _raw_components(directory: Path, prefix: str, suffix: str) -> set[str]:
     }
 
 
-def _expected_raw_components(ca: int) -> set[str]:
+def _expected_raw_components(ca: int, version: int) -> set[str]:
+    if version == 9:
+        return [{"tot"}, {"air", "tot"}, {"air", "ai2", "pri", "sca", "tot"}][ca]
     return [{"tot"}, {"air", "sca", "tot"}, {"air", "pri", "sca", "tot"}][ca]
 
 
@@ -84,7 +86,7 @@ def test_ca_raw_files(validate, tmp_path, ca):
     """Manual: CA selects the SCATTWIN files written (v8 p.27-28).
 
     The expected sets come from observed runs: the v8 manual lists air, tot and
-    pri for CA=2 but the engine also writes sca.
+    pri for CA=2 but the engine also writes sca. See v9 manual p. 66 for v9.
     """
     case = f"ca_raw_files_{ca}"
     connector = _connector(tmp_path, "ca")
@@ -96,7 +98,7 @@ def test_ca_raw_files(validate, tmp_path, ca):
         for key, result in outputs.items()
         if "derived" in result.metadata
     }
-    expected = _expected_raw_components(ca)
+    expected = _expected_raw_components(ca, connector.simind_version)
     data = _raw_components(tmp_path, "ca", ".a00") - derived
     headers = _raw_components(tmp_path, "ca", ".h00")
 
@@ -116,8 +118,9 @@ def test_ca1_derived_primary(validate, not_run, tmp_path):
     connector = _connector(tmp_path, "pri")
     connector.add_runtime_switch("CA", 1)
     outputs = connector.run(timeout=600)
-    if "pri_w1" not in outputs:
-        not_run("ca1_derived_primary", "the connector does not derive pri_w1")
+    if connector.simind_version == 9:
+        assert "pri_w1" not in outputs and "sca_w1" not in outputs
+        not_run("ca1_derived_primary", "v9 CA=1 supplies only total and air")
 
     expected = outputs["tot_w1"].projection - outputs["sca_w1"].projection
     validate(

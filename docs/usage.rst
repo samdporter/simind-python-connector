@@ -7,8 +7,8 @@ Quick Start
 -----------
 
 Use ``SimindPythonConnector`` for direct Python control of SIMIND without any
-reconstruction-package dependency. Pair your SIMIND v8 binary and ``smc_dir``
-first; see :doc:`installation` for environment variables and v8/v9 details.
+reconstruction-package dependency. Follow :doc:`installation` to match the binary,
+``smc_dir`` and ``SIMIND_VERSION`` before running the examples.
 
 .. code-block:: python
 
@@ -20,9 +20,7 @@ first; see :doc:`installation` for environment variables and v8/v9 details.
     mu_map = np.zeros_like(source)
     mu_map[source > 0] = 0.15  # cm^-1 at photon energy
 
-    connector = SimindPythonConnector(
-        configs.get("Example.yaml"), "output/basic", "case01", simind_version=8
-    )
+    connector = SimindPythonConnector(configs.get("Example.yaml"), "output/basic", "case01")
     connector.configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0)
     connector.set_energy_windows([126], [154], [0])
     connector.add_runtime_switch("FI", "tc99m")
@@ -48,6 +46,71 @@ component (e.g. ``"tot_w1"``, ``"sca_w1"``, ``"pri_w1"``). Each
 - ``.metadata``: ``dict[str, str]`` parsed from the header (includes
   ``"derived"`` when an order-0 component was computed as ``tot - sca`` or
   ``tot - pri``)
+
+When ``physics.run_multi_component`` sums projections in memory, the combined
+result has ``None`` for both paths. Individual runs keep their files.
+
+.. _isotope-examples:
+
+Y-90 and Ac-225
+---------------
+
+Run these blocks in order after :doc:`installation`. Both examples
+use a point source in water. The photon target sets the approximate number of
+simulated histories per view. It does not set the detected counts. Leave
+``NN`` unset so the connector can choose it.
+
+.. code-block:: python
+
+    import numpy as np
+    from simind_python_connector import SimindPythonConnector, configs, physics, y90
+
+    source = np.zeros((32, 32, 32), dtype=np.float32)
+    source[16, 16, 16] = 1
+    density = np.ones_like(source)  # water, g/cm³
+
+
+    def point_source(name):
+        sim = SimindPythonConnector(
+            configs.get("Example.yaml"), f"output/{name}", name,
+            target_photons_per_projection=100_000,
+        )
+        sim.configure_voxel_phantom(source, density, 4.0, mu_map_type="density")
+        sim.add_config_value(29, 4)  # four views
+        return sim
+
+Y-90 bremsstrahlung
+~~~~~~~~~~~~~~~~~~~
+
+The helper writes a combined external and internal bremsstrahlung spectrum
+and selects a 75–225 keV window. Both components originate at the source
+voxel in this example. Use ``y90.run_y90_two_component`` to model beta travel
+before external bremsstrahlung emission.
+
+.. code-block:: python
+
+    sim = point_source("y90")
+    y90.configure_y90_simind(sim, collimator="ma-megp")
+    print(sim.run()["tot_w1"].projection.shape)
+
+One Ac-225 daughter line
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+This example models only the 218 keV line from Fr-221, using an illustrative
+yield of 0.114 photons per decay. For a decay chain, supply the spectra and
+relative activities of the daughters to ``physics.run_multi_component``.
+The package does not provide a calibrated Ac-225 preset.
+
+.. code-block:: python
+
+    sim = point_source("ac225")
+    line = physics.EmissionSpectrum("fr221", [218.0], [0.114], mode="discrete")
+    physics.configure_simind_spectrum(
+        sim, line, window_low_kev=[196], window_high_kev=[240], collimator="ma-hegp"
+    )
+    print(sim.run()["tot_w1"].projection.shape)
+
+Each example prints ``(4, 32, 32)`` for views, rows and columns.
 
 Phantoms, Geometry, and Activity
 --------------------------------
@@ -139,11 +202,15 @@ Runtime Control
   be at most 47 characters so SIMIND does not split arguments or truncate output
   extensions.
 - ``NN`` must be an integer ``>= 1`` (otherwise SIMIND truncates the run).
-- ``CA`` selects SCATTWIN output files: ``0`` writes ``tot`` only (default),
-  ``1`` writes ``air``, ``tot``, ``sca``, and ``2`` writes ``air``, ``tot``,
-  ``pri``. For order-0 windows with ``CA=1`` or ``CA=2``, the connector derives
-  the missing ``pri_wN`` or ``sca_wN`` component from ``tot_wN - sca_wN`` or
-  ``tot_wN - pri_wN``.
+- Leave Index 83 at zero to control scatter order, including primary-only
+  runs (``SC=0``). An energy cutoff sets the maximum scatter order to 10
+  (SIMIND v9 manual, pp. 21–22).
+- ``CA`` selects SCATTWIN output files. ``0`` writes ``tot`` only by default.
+  In tested V8 builds, ``1`` writes ``air``, ``tot``, ``sca`` and ``2`` also writes
+  ``pri``. In tested V9 builds, ``1`` writes ``air`` and ``tot`` and ``2`` also writes
+  ``pri``, ``sca`` and ``ai2``. For order-0 windows the connector derives a missing
+  component from ``tot_wN - sca_wN`` or ``tot_wN - pri_wN`` when possible.
+  See the SIMIND v9 manual, p. 66, and :ref:`simind-version-compatibility`.
 - ``RuntimeOperator`` passes per-run switch overrides and an optional
   ``orbit_file`` (which must be an existing regular file):
 
@@ -195,8 +262,7 @@ and component getters:
 - ``get_primary_output(window=1)`` -> ``pri_w{window}``
 - ``get_air_output(window=1)`` -> ``air_w{window}``
 
-SCATTWIN runs default to ``CA=0`` (``tot_wN`` only); set ``CA=1`` or ``CA=2``
-when you need ``get_scatter_output`` or ``get_primary_output``.
+Set ``CA=2`` before running SCATTWIN to use both component getters on v8 and v9.
 
 STIR and SIRF adaptors
 ~~~~~~~~~~~~~~~~~~~~~~

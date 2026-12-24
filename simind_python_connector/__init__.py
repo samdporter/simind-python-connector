@@ -14,7 +14,7 @@ for _dist_name in ("simind-python-connector", __name__):
     except _meta.PackageNotFoundError:
         continue
 else:  # editable / source checkout
-    __version__ = "2.1.0"
+    __version__ = "2.2.0"
 
 
 def __getattr__(name: str) -> Any:
@@ -26,7 +26,9 @@ def __getattr__(name: str) -> Any:
         "core",
         "data",
         "normalisation",
+        "physics",
         "utils",
+        "y90",
     }:
         mod = importlib.import_module(f".{name}", __name__)
         globals()[name] = mod
@@ -68,5 +70,7 @@ __all__ = [
     "core",
     "data",
     "normalisation",
+    "physics",
     "utils",
+    "y90",
 ]
