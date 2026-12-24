@@ -136,7 +136,7 @@ energy and betas per decay of each beta branch, and the daughter's atomic number
 
 Write the file to the connector's output folder to use it by name.
 Pass ``p32.components()`` to ``physics.run_multi_component`` to emit each photon at
-the right distance from the decay. For Y-90, the calculated photons are 17–27%
+the right distance from the decay. For Y-90, the calculated photons are 16–27%
 below Lim et al. (2018).
 
 Phantoms, Geometry, and Activity
