@@ -57,7 +57,7 @@ See [installation](https://simind-python-connector.readthedocs.io/en/latest/inst
   pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
   ```
 
-- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy (source data are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html)).
+- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy, plus synthetic Y-90 post-radioembolization and dual-isotope cardiac SPECT examples. Source data for the measured Y-90 pages are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html).
 
 ## License
 

@@ -47,6 +47,9 @@ def test_examples_navigation_has_one_duplication_free_root():
         "cil_rdp_svrg",
         "y90_ct_conversion",
         "y90_effective_energy",
+        "dual_isotope_cardiac",
+        "y90_post_radioembolization",
+        "y90_emission_range_benchmark",
     ]
     assert (ROOT / "docs" / "example_pages" / "_template.rst.txt").is_file()
     assert (ROOT / "docs" / "_static" / "examples").is_dir()
