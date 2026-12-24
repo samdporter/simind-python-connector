@@ -7,29 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.3.0] - Unreleased
+## [2.3.0] - 2026-12-24
 
-- Take Y-90 photon energies and photons per decay from SIMIND's own `y90.isd`,
-  instead of spectra from published tables. **Absolute Y-90 counts change:**
-  for medium- and high-energy collimators, detected counts in a 120–250 keV
-  window fall by about 45%. The Y-90 functions now need SIMIND's data files.
-- Calculate the Y-90 emission distances, and the share of photons they apply to,
-  from the beta spectrum. Remove the distances taken from `y90.cpd`.
-- `y90.configure_y90_simind` accepts `source`, `density` and `activity_mbq`, and
-  then moves external bremsstrahlung away from the decay. It warns when used for
-  the combined spectrum without them.
-- `ib_scale` now changes only the share of internal bremsstrahlung, not the total.
-- Add `isd_calculator`, which writes the bremsstrahlung of any beta emitter as a
-  SIMIND `.isd` file.
-- Name SIMIND's own isotope files, such as `"fr221"`, in
-  `physics.EmissionComponent` and `physics.configure_simind_spectrum`.
-- Remove the packaged table `y90_bremsstrahlung.json`.
-- Add a page comparing the Y-90 emission model with published values, and
-  synthetic dual-isotope cardiac and Y-90 post-radioembolisation examples.
+- Y-90 uses SIMIND's own `y90.isd` instead of packaged spectra. **Y-90 counts
+  change:** 35–45% fewer counts at 120–250 keV with medium- and high-energy
+  collimators.
+- Y-90 emission distances are calculated instead of taken from `y90.cpd`.
+- `y90.configure_y90_simind` now sets the whole simulation and is the only function
+  in `y90`.
+- `physics` accepts SIMIND isotope files by name, such as `"fr221"`.
+- Add `isd_calculator` for the bremsstrahlung of other beta emitters.
+- Remove the other `y90` functions, `load_bremsstrahlung_table`, `TissueYieldModel`,
+  and options of `physics` that no example used. Rename
+  `apply_isotropic_wepl_transport` to `move_emission`.
 - Set the density border limit (Index 35) to 0 in the bundled configurations, so
-  material beyond air, such as the couch, attenuates photons. Counts change for
-  views through it.
-- Use small `RR` seeds in the examples; SIMIND run time grows with the seed value.
+  material beyond air, such as the couch, attenuates photons.
+- Add Y-90 emission, Y-90 liver and dual-isotope cardiac examples, and use small
+  `RR` seeds, which run faster.
 
 ## [2.2.0] - 2026-12-23
 

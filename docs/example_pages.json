@@ -114,7 +114,6 @@
    "source": "examples/getting_started/plot_08_y90_emission.py",
    "figures": [
     "_static/examples/y90_emission/y90_spectrum.png",
-    "_static/examples/y90_emission/y90_point_source.png",
     "_static/examples/y90_emission/y90_distance.png"
    ]
   },

@@ -50,36 +50,22 @@ component (e.g. ``"tot_w1"``, ``"sca_w1"``, ``"pri_w1"``). Each
   ``"derived"`` when an order-0 component was computed as ``tot - sca`` or
   ``tot - pri``)
 
-When ``physics.run_multi_component`` sums projections in memory, the combined
-result has ``None`` for both paths. Individual runs keep their files.
-
 .. _isotope-examples:
 
-Y-90 and Ac-225
----------------
-
-Run these blocks in order after :doc:`installation`. Both examples use a point
-source in water. The photon target sets the approximate number of
-simulated histories per view. It does not set the detected counts. Leave
-``NN`` unset so the connector can choose it.
+Y-90 and Several Isotopes
+-------------------------
 
 .. code-block:: python
 
     import numpy as np
     from simind_python_connector import SimindPythonConnector, configs, physics, y90
 
-    source = np.zeros((32, 32, 32), dtype=np.float32)
+    source = np.zeros((32, 32, 32))
     source[16, 16, 16] = 1
     density = np.ones_like(source)  # water, g/cm³
 
-
-Y-90 bremsstrahlung
-~~~~~~~~~~~~~~~~~~~
-
-SIMIND's own ``y90.isd`` sets the photon energies and photons per decay. The
-connector moves external bremsstrahlung away from the decay before SIMIND runs;
-see :doc:`example_pages/y90_emission`. This helper sets the source, activity,
-spectrum and a 75–225 keV window:
+Y-90
+~~~~
 
 .. code-block:: python
 
@@ -91,34 +77,30 @@ spectrum and a 75–225 keV window:
         sim, source=source, density=density, voxel_size_mm=4.0,
         activity_mbq=100.0, time_per_projection_s=20.0, collimator="ma-megp",
     )
-    sim.add_config_value(29, 4)  # four views
-    print(sim.run()["tot_w1"].projection.shape)
+    projection = sim.run()["tot_w1"].projection
+
+This moves external bremsstrahlung away from the decay; see
+:doc:`example_pages/y90_emission`.
 
 Several isotopes
 ~~~~~~~~~~~~~~~~
 
-``physics.run_multi_component`` simulates each isotope with its own source map
-and spectrum, then adds the projections. Name SIMIND's isotope files directly.
-This example simulates two Ac-225 daughters, with 40% of the Bi-213 elsewhere:
+Give each isotope a SIMIND isotope file and, if needed, its own activity map. Here,
+40% of the Bi-213 has moved away from the Fr-221:
 
 .. code-block:: python
 
     bi213 = 0.6 * source
     bi213[16, 16, 22] = 0.4
-    isotopes = [
-        physics.EmissionComponent("fr221", "fr221", activity_zyx=source),
-        physics.EmissionComponent("bi213", "bi213", activity_zyx=bi213),
-    ]
 
 
     def simulate(name, activity, spectrum, activity_mbq):
         sim = SimindPythonConnector(
-            configs.get("Example.yaml"), f"output/{name}", name,
+            configs.get("Example.yaml"), "output/ac225", name,
             target_photons_per_projection=100_000,
         )
         sim.configure_voxel_phantom(activity, density, 4.0, mu_map_type="density")
         sim.set_activity(activity_mbq, time_per_projection_s=20.0)
-        sim.add_config_value(29, 4)  # four views
         physics.configure_simind_spectrum(
             sim, spectrum, window_low_kev=[196, 396], window_high_kev=[240, 484],
             collimator="ma-hegp",
@@ -127,23 +109,23 @@ This example simulates two Ac-225 daughters, with 40% of the Bi-213 elsewhere:
 
 
     result = physics.run_multi_component(
-        simulate, isotopes, source, density, (4.0, 4.0, 4.0), total_activity_mbq=1.0
+        simulate,
+        [
+            physics.EmissionComponent("fr221", "fr221"),
+            physics.EmissionComponent("bi213", "bi213", bi213),
+        ],
+        source, density, (4.0, 4.0, 4.0), total_activity_mbq=1.0,
     )
-    print(result.total_outputs["tot_w1"].projection.shape)
-    print(result.component_outputs["bi213"]["tot_w1"].projection.sum())
+    projection = result.total_outputs["tot_w1"].projection
+    bi213_only = result.component_outputs["bi213"]["tot_w1"].projection
 
-Use ``activity_weight`` for branching, such as 0.0209 for Tl-209. The gamma rays
-are emitted at the decay, so nothing is moved. The package does not provide a
-calibrated Ac-225 preset. See also :doc:`example_pages/dual_isotope_cardiac`.
-
-Both examples print ``(4, 32, 32)`` for views, rows and columns.
+Use ``activity_weight`` for branching ratios.
 
 Other beta emitters
 ~~~~~~~~~~~~~~~~~~~
 
-SIMIND's files for most beta emitters list only gamma rays and X-rays.
-``isd_calculator`` calculates the bremsstrahlung from the maximum beta energy,
-betas per decay and atomic number of the daughter, and writes a ``.isd`` file:
+Most SIMIND isotope files leave out bremsstrahlung. Calculate it from the maximum
+energy and betas per decay of each beta branch, and the daughter's atomic number:
 
 .. code-block:: python
 
@@ -151,20 +133,11 @@ betas per decay and atomic number of the daughter, and writes a ``.isd`` file:
 
     p32 = isd_calculator.calculate("p32", [(1710.7, 1.0)], daughter_z=16)
     p32.write_isd("p32_brems.isd")
-    print(p32.eb_range_cdf.mean_radius_mm)  # mean distance from the decay
 
-List one ``(energy, betas per decay)`` pair for each beta branch. To move
-external bremsstrahlung away from the decay, pass
-``physics.build_bremsstrahlung_components(p32)`` to
-``physics.run_multi_component``. The same calculator runs from the command line:
-
-.. code-block:: bash
-
-    python -m simind_python_connector.isd_calculator p32 --daughter-z 16 \
-        --branch 1710.7 1.0 --output p32_brems.isd
-
-The absolute photon yield is less certain than the distances: for Y-90 the
-calculated spectrum is up to 28% below Lim et al. (2018).
+Write the file to the connector's output folder to use it by name.
+Pass ``p32.components()`` to ``physics.run_multi_component`` to emit each photon at
+the right distance from the decay. For Y-90, the calculated photons are 17–27%
+below Lim et al. (2018).
 
 Phantoms, Geometry, and Activity
 --------------------------------
@@ -246,8 +219,8 @@ projections.
 
 ``set_energy_windows(lower_bounds, upper_bounds, scatter_orders)`` writes a
 SCATTWIN window file (``{output_prefix}.win``) used automatically unless an
-explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` ignore window files
-and use the global thresholds in Indexes 20 (upper) and 21 (lower).
+explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` use one window that
+spans all windows in the file.
 
 Runtime Control
 ---------------

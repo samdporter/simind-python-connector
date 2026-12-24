@@ -32,12 +32,7 @@ EXPECTED_CONFIGS = frozenset(
     }
 )
 EXPECTED_DATA = frozenset(
-    {
-        "bone.atn",
-        "h2o.atn",
-        "Schneider2000.json",
-        "bremsstrahlung.json",
-    }
+    {"bone.atn", "h2o.atn", "Schneider2000.json", "bremsstrahlung.json"}
 )
 
 
@@ -96,7 +91,7 @@ def _check_data() -> None:
         contents = _read(data.data_path(name))
         if name.endswith(".json"):
             json.loads(contents)
-        elif name.endswith(".atn"):
+        else:
             table = data.load_table(name)
             if table.size == 0:
                 _fail(f"empty attenuation table: {name}")

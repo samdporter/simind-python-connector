@@ -1,171 +1,96 @@
-"""Simulate dual-isotope cardiac SPECT window cross-talk."""
-
-from __future__ import annotations
+"""Simulate Tc-99m and I-123 in the heart, each in both energy windows."""
 
 import os
-import shutil
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from simind_python_connector import configs
-from simind_python_connector.connectors import SimindPythonConnector
-from simind_python_connector.core.types import ScoringRoutine
-from simind_python_connector.physics import (
-    EmissionComponent,
-    configure_simind_spectrum,
-    run_multi_component,
-)
+from simind_python_connector import SimindPythonConnector, configs, physics
 from simind_python_connector.utils.interfile import ProjectionGeometry
-from simind_python_connector.utils.projection_metrics import projection_view0
 
 
+output_dir = Path(os.environ.get("SIMIND_EXAMPLES_OUTPUT", "output"))
+output_dir = output_dir / "dual_isotope_cardiac"
 VOXEL_MM = 4.0
 GRID = 32
-WINDOWS = ((126.0, 154.0), (154.0, 184.0))
+WINDOWS = ((126, 154), (154, 184))
+
+z, y, x = np.indices((GRID,) * 3) - 15.5
+radius = np.hypot(x / 7, y / 5.5)
+heart = (radius >= 0.68) & (radius <= 1) & (np.abs(z) <= 5)
+inferior = heart & (y > 0) & (np.abs(x) < 4)
+anterior = heart & (y < -3) & (x > -1) & (x < 4)
+perfusion = np.select([inferior, heart], [0.3, 1.0], 0.0)
+metabolism = np.select([inferior, anterior, heart], [0.55, 0.72, 1.0], 0.0)
+density = (np.hypot(x / 14, y / 12) <= 1).astype(float)
 
 
-def cardiac_maps() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return myocardium, relative MIBI perfusion, and relative BMIPP maps."""
-    z, y, x = np.indices((GRID, GRID, GRID), dtype=np.float32)
-    center = (GRID - 1) / 2
-    # Elliptical short-axis myocardial ring centred in a shared torso phantom.
-    r = np.sqrt(((x - center) / 7.0) ** 2 + ((y - center) / 5.5) ** 2)
-    myocardium = (r >= 0.68) & (r <= 1.0) & (np.abs(z - center) <= 5)
-    perfusion = myocardium.astype(np.float32)
-    metabolism = myocardium.astype(np.float32)
-    # A matched inferior defect in both tracers, with milder BMIPP reduction.
-    inferior = myocardium & (y > center) & (x > center - 4) & (x < center + 4)
-    perfusion[inferior] = 0.30
-    metabolism[inferior] = 0.55
-    # Small anterior mismatch region illustrates metabolism/perfusion difference.
-    anterior = myocardium & (y < center - 3) & (x > center - 1) & (x < center + 4)
-    metabolism[anterior] = 0.72
-    torso = ((x - center) / 14) ** 2 + ((y - center) / 12) ** 2 <= 1
-    density = np.full((GRID, GRID, GRID), 0.001, dtype=np.float32)
-    density[torso] = 1.0
-    return perfusion, metabolism, density
-
-
-def run(output: Path) -> Path:
-    output.mkdir(parents=True, exist_ok=True)
-    perfusion, metabolism, density = cardiac_maps()
-    geometry = ProjectionGeometry(
-        num_projections=6,
-        extent_deg=360.0,
-        direction="CCW",
-        start_angle_deg=360.0,
-        radius_mm=250.0,
-        radii_mm=None,
-        num_bins=GRID,
-        num_axial=GRID,
-        bin_size_mm=VOXEL_MM,
-        axial_size_mm=VOXEL_MM,
-        image_duration_s=20.0,
+def simulate(name, source, spectrum, activity_mbq):
+    connector = SimindPythonConnector(
+        configs.get("AnyScan.yaml"),
+        output_dir,
+        name,
+        target_photons_per_projection=1_000_000,
     )
-    activity = perfusion + metabolism
-    components = (
-        # "tc99m" and "i123" are SIMIND's own isotope files.
-        EmissionComponent("mibi", "tc99m", activity_zyx=perfusion),
-        EmissionComponent("bmipp", "i123", activity_zyx=metabolism),
+    connector.configure_acquisition(
+        ProjectionGeometry(
+            num_projections=1,
+            extent_deg=360.0,
+            direction="CCW",
+            start_angle_deg=360.0,
+            radius_mm=250.0,
+            radii_mm=None,
+            num_bins=GRID,
+            num_axial=GRID,
+            bin_size_mm=VOXEL_MM,
+            axial_size_mm=VOXEL_MM,
+            image_duration_s=20.0,
+        )
     )
-
-    def simulate(
-        name: str,
-        source: np.ndarray,
-        spectrum: str,
-        act_mbq: float,
-    ):
-        connector = SimindPythonConnector(
-            configs.get("AnyScan.yaml"),
-            output_dir=output / name,
-            output_prefix=f"cardiac_{name}",
-            quantization_scale=0.01,
-        )
-        connector.configure_acquisition(geometry)
-        connector.configure_voxel_phantom(
-            source=source,
-            mu_map=density,
-            voxel_size_mm=VOXEL_MM,
-            scoring_routine=ScoringRoutine.SCATTWIN,
-            mu_map_type="density",
-        )
-        configure_simind_spectrum(
-            connector,
-            spectrum,
-            window_low_kev=[w[0] for w in WINDOWS],
-            window_high_kev=[w[1] for w in WINDOWS],
-            collimator="ma-megp",
-        )
-        connector.add_config_value(25, act_mbq * geometry.image_duration_s)
-        connector.add_runtime_switch("NN", 1)
-        # CA=0 returns total SCATTWIN counts for each energy window.
-        connector.add_runtime_switch("CA", 0)
-        connector.add_runtime_switch("RR", 1 if name == "mibi" else 2)
-        return connector.run()
-
-    result = run_multi_component(
-        simulate,
-        components,
-        activity,
-        density,
-        (VOXEL_MM,) * 3,
-        total_activity_mbq=10.0,
+    connector.configure_voxel_phantom(source, density, VOXEL_MM, mu_map_type="density")
+    physics.configure_simind_spectrum(
+        connector,
+        spectrum,
+        window_low_kev=[low for low, _ in WINDOWS],
+        window_high_kev=[high for _, high in WINDOWS],
+        collimator="ma-megp",
     )
-    if not np.isclose(sum(result.component_scales.values()), 1.0):
-        raise RuntimeError("Component activity scales must sum to one.")
-    for name, scale in result.component_scales.items():
-        print(f"{name}: effective activity={10.0 * scale:.2f} MBq")
-    views = {}
-    for isotope in ("mibi", "bmipp"):
-        windows = result.component_outputs[isotope]
-        views[isotope] = [
-            projection_view0(windows[f"tot_w{i}"].projection) for i in (1, 2)
-        ]
-
-    vmax = max(float(view.max()) for pair in views.values() for view in pair)
-    vmax = max(vmax, 1e-12)
-
-    fig, axes = plt.subplots(2, 3, figsize=(11, 7), constrained_layout=True)
-    panels = [
-        (perfusion[GRID // 2], "Tc-99m MIBI source", "viridis", None),
-        (views["mibi"][0], "MIBI in 126–154 keV", "magma", vmax),
-        (views["mibi"][1], "MIBI in 154–184 keV", "magma", vmax),
-        (metabolism[GRID // 2], "I-123 BMIPP source", "viridis", None),
-        (views["bmipp"][0], "BMIPP in 126–154 keV", "magma", vmax),
-        (views["bmipp"][1], "BMIPP in 154–184 keV", "magma", vmax),
-    ]
-    for axis, (image, title, cmap, projection_vmax) in zip(axes.flat, panels):
-        axis.imshow(image, cmap=cmap, vmin=0.0, vmax=projection_vmax)
-        axis.set_title(title)
-        axis.axis("off")
-    fig.savefig(output / "dual_isotope_cardiac.png", dpi=150)
-    plt.show()
-    for index, window in enumerate(WINDOWS, start=1):
-        by_isotope = {
-            name: float(
-                result.component_outputs[name][f"tot_w{index}"].projection.sum()
-            )
-            for name in ("mibi", "bmipp")
-        }
-        total = float(result.total_outputs[f"tot_w{index}"].projection.sum())
-        print(
-            f"{window[0]:.0f}-{window[1]:.0f} keV: total={total:.1f}, "
-            f"MIBI={by_isotope['mibi']:.1f} "
-            f"({by_isotope['mibi'] / max(total, 1e-12):.1%}), "
-            f"BMIPP={by_isotope['bmipp']:.1f} "
-            f"({by_isotope['bmipp'] / max(total, 1e-12):.1%})"
-        )
-    return output / "dual_isotope_cardiac.png"
+    connector.set_activity(activity_mbq, 20.0)
+    connector.add_runtime_switch("RR", 1 if name == "mibi" else 2)
+    return connector.run()
 
 
-if __name__ == "__main__":
-    simind = os.environ.get("SIMIND_BIN", "simind")
-    if not (Path(simind).is_file() or shutil.which(simind)):
-        raise RuntimeError("Set SIMIND_BIN to a SIMIND executable.")
-    out = (
-        Path(os.environ.get("SIMIND_EXAMPLES_OUTPUT", "output"))
-        / "dual_isotope_cardiac"
-    )
-    run(out)
+result = physics.run_multi_component(
+    simulate,
+    [
+        physics.EmissionComponent("mibi", "tc99m", perfusion),
+        physics.EmissionComponent("bmipp", "i123", metabolism),
+    ],
+    perfusion + metabolism,
+    density,
+    (VOXEL_MM,) * 3,
+    total_activity_mbq=10.0,
+)
+views = {
+    name: [outputs[f"tot_w{i}"].projection[0] for i in (1, 2)]
+    for name, outputs in result.component_outputs.items()
+}
+for i, (low, high) in enumerate(WINDOWS):
+    share = views["bmipp"][i].sum() / (views["mibi"][i] + views["bmipp"][i]).sum()
+    print(f"I-123 counts at {low}-{high} keV: {share:.1%}")
+
+fig, axes = plt.subplots(2, 3, figsize=(9, 6), constrained_layout=True)
+brightest = max(view.max() for pair in views.values() for view in pair)
+for row, name, label, source in (
+    (axes[0], "mibi", "Tc-99m MIBI", perfusion),
+    (axes[1], "bmipp", "I-123 BMIPP", metabolism),
+):
+    row[0].imshow(source[GRID // 2], vmin=0)
+    row[0].set_title(f"{label} source")
+    for ax, view, (low, high) in zip(row[1:], views[name], WINDOWS):
+        ax.imshow(view, cmap="magma", vmin=0, vmax=brightest)
+        ax.set_title(f"{label}, {low}–{high} keV")
+for ax in axes.flat:
+    ax.set_axis_off()
+fig.savefig(output_dir / "dual_isotope_cardiac.png", dpi=110)

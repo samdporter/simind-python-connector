@@ -128,25 +128,12 @@ Emission Spectra and Transport
 
 .. automodule:: simind_python_connector.physics
    :members:
-   :exclude-members: EmissionSpectrum
-   :show-inheritance:
-
-.. autoclass:: simind_python_connector.physics.EmissionSpectrum
-   :members:
-   :exclude-members: name, energies_kev, yields_per_decay, mode, bin_width_kev, metadata
-
-Bremsstrahlung Calculator
-~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: simind_python_connector.isd_calculator
    :members:
 
-Y-90
-~~~~
-
 .. automodule:: simind_python_connector.y90
    :members:
-   :show-inheritance:
 
 Datasets and Data
 -----------------

@@ -85,6 +85,8 @@ def _write_fake_stir(base: Path, *, extra: str) -> Path:
         (pkg / "stirextra.py").write_text(
             "raise AssertionError('stirextra must not be imported')\n"
         )
+    else:  # hide a real installation
+        (pkg / "stirextra.py").write_text("raise ImportError\n")
     return pkg
 
 

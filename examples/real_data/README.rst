@@ -23,10 +23,5 @@ Pages:
 Synthetic examples
 ------------------
 
-These pages demonstrate simulated workflows and do not use the restricted
-measured scan above:
-
-- :doc:`/example_pages/y90_post_radioembolization` — synthetic liver model with
-  transported external and local internal bremsstrahlung.
-- :doc:`/example_pages/dual_isotope_cardiac` — synthetic Tc-99m MIBI and
-  I-123 BMIPP source maps, windows, and spectral spill.
+- :doc:`/example_pages/y90_post_radioembolization`
+- :doc:`/example_pages/dual_isotope_cardiac`

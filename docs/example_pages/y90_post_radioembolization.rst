@@ -1,25 +1,14 @@
-Y-90 post-radioembolisation liver model
-=======================================
+Y-90 liver after radioembolisation
+==================================
 
-Model post-radioembolisation Y-90 bremsstrahlung in a synthetic liver with
-transported external and local internal bremsstrahlung components.
+One Y-90 projection of a synthetic liver with a hot and a cold lesion. External
+bremsstrahlung is moved away from the decay; see :doc:`y90_emission`.
 
-Run the standalone script with SIMIND available as ``simind`` or through
-``SIMIND_BIN``. It needs NumPy, SciPy and Matplotlib, but no clinical
-dataset or imaging backend.
-
-Download the script:
-:download:`plot_19_y90_post_radioembolization.py
+Download the script: :download:`plot_19_y90_post_radioembolization.py
 </examples/real_data/plot_19_y90_post_radioembolization.py>`.
 
-Clinical context: Ahmadzadehfar et al. (2011),
-`PubMed 21975832 <https://pubmed.ncbi.nlm.nih.gov/21975832/>`_.
-
 .. figure:: /_static/examples/y90_post_radioembolization/y90_post_radioembolization.png
-   :alt: Matched-scale first-view external, internal and combined bremsstrahlung projections
-   :width: 100%
+   :alt: Summed liver activity and the simulated Y-90 projection
+   :width: 90%
 
-   View 1 projections in the 75–225 keV window; external bremsstrahlung uses
-   density-aware beta transport, internal bremsstrahlung stays local. Panels
-   share a linear scale with the upper 0.5% clipped; displayed arrays use
-   Gaussian smoothing at σ = 0.6 pixels.
+   Activity summed from front to back, and the simulated projection.
