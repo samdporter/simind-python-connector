@@ -74,7 +74,7 @@ connector.set_energy_windows(lowers, uppers, [0, 0, 0])
 connector.add_runtime_switch("FI", "lu177")
 connector.add_runtime_switch("CC", "ma-megp")
 connector.add_runtime_switch("NN", 10)
-connector.add_runtime_switch("RR", 12345)
+connector.add_runtime_switch("RR", 42)
 
 windows = require_output_keys(connector.run(), "tot_w1", "tot_w2", "tot_w3")
 lower_scatter = windows["tot_w1"].projection

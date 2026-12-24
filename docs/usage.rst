@@ -26,10 +26,13 @@ reconstruction-package dependency. Follow :doc:`installation` to match the binar
     connector.add_runtime_switch("FI", "tc99m")
     connector.add_runtime_switch("CC", "ma-lehr")
     connector.add_runtime_switch("NN", 1)
-    connector.add_runtime_switch("RR", 12345)
+    connector.add_runtime_switch("RR", 42)
 
     outputs = connector.run()
     print(outputs["tot_w1"].projection.shape)
+
+Keep the ``RR`` seed small (below about 100): SIMIND run time grows with its
+value.
 
 ``configs.list()`` lists the bundled scanner presets (``Example.yaml``,
 ``AnyScan.yaml``, ``Discovery670.yaml``, ``MLD001_SCAN0.yaml``, and
@@ -47,70 +50,94 @@ component (e.g. ``"tot_w1"``, ``"sca_w1"``, ``"pri_w1"``). Each
   ``"derived"`` when an order-0 component was computed as ``tot - sca`` or
   ``tot - pri``)
 
-When ``physics.run_multi_component`` sums projections in memory, the combined
-result has ``None`` for both paths. Individual runs keep their files.
-
 .. _isotope-examples:
 
-Y-90 and Ac-225
----------------
-
-Run these blocks in order after :doc:`installation`. Both examples
-use a point source in water. The photon target sets the approximate number of
-simulated histories per view. It does not set the detected counts. Leave
-``NN`` unset so the connector can choose it.
+Y-90 and Several Isotopes
+-------------------------
 
 .. code-block:: python
 
     import numpy as np
     from simind_python_connector import SimindPythonConnector, configs, physics, y90
 
-    source = np.zeros((32, 32, 32), dtype=np.float32)
+    source = np.zeros((32, 32, 32))
     source[16, 16, 16] = 1
     density = np.ones_like(source)  # water, g/cm³
 
+Y-90
+~~~~
 
-    def point_source(name):
+.. code-block:: python
+
+    sim = SimindPythonConnector(
+        configs.get("Example.yaml"), "output/y90", "y90",
+        target_photons_per_projection=100_000,
+    )
+    y90.configure_y90_simind(
+        sim, source=source, density=density, voxel_size_mm=4.0,
+        activity_mbq=100.0, time_per_projection_s=20.0, collimator="ma-megp",
+    )
+    projection = sim.run()["tot_w1"].projection
+
+This moves external bremsstrahlung away from the decay; see
+:doc:`example_pages/y90_emission`.
+
+Several isotopes
+~~~~~~~~~~~~~~~~
+
+Give each isotope a SIMIND isotope file and, if needed, its own activity map. Here,
+40% of the Bi-213 has moved away from the Fr-221:
+
+.. code-block:: python
+
+    bi213 = 0.6 * source
+    bi213[16, 16, 22] = 0.4
+
+
+    def simulate(name, activity, spectrum, activity_mbq):
         sim = SimindPythonConnector(
-            configs.get("Example.yaml"), f"output/{name}", name,
+            configs.get("Example.yaml"), "output/ac225", name,
             target_photons_per_projection=100_000,
         )
-        sim.configure_voxel_phantom(source, density, 4.0, mu_map_type="density")
-        sim.add_config_value(29, 4)  # four views
-        return sim
+        sim.configure_voxel_phantom(activity, density, 4.0, mu_map_type="density")
+        sim.set_activity(activity_mbq, time_per_projection_s=20.0)
+        physics.configure_simind_spectrum(
+            sim, spectrum, window_low_kev=[196, 396], window_high_kev=[240, 484],
+            collimator="ma-hegp",
+        )
+        return sim.run()
 
-Y-90 bremsstrahlung
+
+    result = physics.run_multi_component(
+        simulate,
+        [
+            physics.EmissionComponent("fr221", "fr221"),
+            physics.EmissionComponent("bi213", "bi213", bi213),
+        ],
+        source, density, (4.0, 4.0, 4.0), total_activity_mbq=1.0,
+    )
+    projection = result.total_outputs["tot_w1"].projection
+    bi213_only = result.component_outputs["bi213"]["tot_w1"].projection
+
+Use ``activity_weight`` for branching ratios.
+
+Other beta emitters
 ~~~~~~~~~~~~~~~~~~~
 
-The helper writes a combined external and internal bremsstrahlung spectrum
-and selects a 75–225 keV window. Both components originate at the source
-voxel in this example. Use ``y90.run_y90_two_component`` to model beta travel
-before external bremsstrahlung emission.
+Most SIMIND isotope files leave out bremsstrahlung. Calculate it from the maximum
+energy and betas per decay of each beta branch, and the daughter's atomic number:
 
 .. code-block:: python
 
-    sim = point_source("y90")
-    y90.configure_y90_simind(sim, collimator="ma-megp")
-    print(sim.run()["tot_w1"].projection.shape)
+    from simind_python_connector import isd_calculator
 
-One Ac-225 daughter line
-~~~~~~~~~~~~~~~~~~~~~~~~
+    p32 = isd_calculator.calculate("p32", [(1710.7, 1.0)], daughter_z=16)
+    p32.write_isd("p32_brems.isd")
 
-This example models only the 218 keV line from Fr-221, using an illustrative
-yield of 0.114 photons per decay. For a decay chain, supply the spectra and
-relative activities of the daughters to ``physics.run_multi_component``.
-The package does not provide a calibrated Ac-225 preset.
-
-.. code-block:: python
-
-    sim = point_source("ac225")
-    line = physics.EmissionSpectrum("fr221", [218.0], [0.114], mode="discrete")
-    physics.configure_simind_spectrum(
-        sim, line, window_low_kev=[196], window_high_kev=[240], collimator="ma-hegp"
-    )
-    print(sim.run()["tot_w1"].projection.shape)
-
-Each example prints ``(4, 32, 32)`` for views, rows and columns.
+Write the file to the connector's output folder to use it by name.
+Pass ``p32.components()`` to ``physics.run_multi_component`` to emit each photon at
+the right distance from the decay. For Y-90, the calculated photons are 16–27%
+below Lim et al. (2018).
 
 Phantoms, Geometry, and Activity
 --------------------------------
@@ -192,8 +219,8 @@ projections.
 
 ``set_energy_windows(lower_bounds, upper_bounds, scatter_orders)`` writes a
 SCATTWIN window file (``{output_prefix}.win``) used automatically unless an
-explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` ignore window files
-and use the global thresholds in Indexes 20 (upper) and 21 (lower).
+explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` use one window that
+spans all windows in the file.
 
 Runtime Control
 ---------------
@@ -219,7 +246,7 @@ Runtime Control
     from simind_python_connector import RuntimeOperator
 
     outputs = connector.run(
-        RuntimeOperator(switches={"NN": 4, "RR": 12345})
+        RuntimeOperator(switches={"NN": 4, "RR": 42})
     )
 
 Invalid inputs raise ``ValueError`` or ``FileNotFoundError`` before managed
@@ -293,7 +320,7 @@ STIR and SIRF adaptors
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
     adaptor.add_runtime_switch("CA", 2)
-    adaptor.add_runtime_switch("RR", 12345)
+    adaptor.add_runtime_switch("RR", 42)
 
     adaptor.run()
     primary = adaptor.get_primary_output(window=1)
@@ -325,7 +352,7 @@ returns ``(view, bin, axial)`` ``torch.Tensor`` outputs, and exposes
     adaptor.add_runtime_switch("FI", "y90_tissue")
     adaptor.add_runtime_switch("CC", "ma-megp")
     adaptor.add_runtime_switch("CA", 2)
-    adaptor.add_runtime_switch("RR", 12345)
+    adaptor.add_runtime_switch("RR", 42)
     adaptor.run()
 
     projections = adaptor.get_total_output(window=1).to(dtype=torch.float32)

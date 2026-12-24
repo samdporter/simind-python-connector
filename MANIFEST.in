@@ -39,6 +39,7 @@ recursive-include examples *.py *.rst
 
 # Release, docs-check, validation and container scripts.
 recursive-include scripts *.py *.sh
+recursive-include scripts/bremsstrahlung_source *.cc CMakeLists.txt
 
 # Container definitions and the import guard used by the isolation tests.
 recursive-include docker *

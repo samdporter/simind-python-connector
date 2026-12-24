@@ -19,3 +19,9 @@ Pages:
   conversion.
 - :doc:`/example_pages/y90_effective_energy` — attenuation at 150 keV compared
   with a spectrum-weighted map from a simulated detected spectrum.
+
+Synthetic examples
+------------------
+
+- :doc:`/example_pages/y90_post_radioembolization`
+- :doc:`/example_pages/dual_isotope_cardiac`

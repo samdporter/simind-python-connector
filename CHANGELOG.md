@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-24
+
+- Y-90 uses SIMIND's own `y90.isd` instead of packaged spectra. **Y-90 counts
+  change:** 35–45% fewer counts at 120–250 keV with medium- and high-energy
+  collimators.
+- Y-90 emission distances are calculated instead of taken from `y90.cpd`.
+- `y90.configure_y90_simind` now sets the whole simulation and is the only function
+  in `y90`.
+- `physics` accepts SIMIND isotope files by name, such as `"fr221"`.
+- Add `isd_calculator` for the bremsstrahlung of other beta emitters.
+- Remove the other `y90` functions, `load_bremsstrahlung_table`, `TissueYieldModel`,
+  and options of `physics` that no example used. Rename
+  `apply_isotropic_wepl_transport` to `move_emission`.
+- Set the density border limit (Index 35) to 0 in the bundled configurations, so
+  material beyond air, such as the couch, attenuates photons.
+- Add Y-90 emission, Y-90 liver and dual-isotope cardiac examples, and use small
+  `RR` seeds, which run faster.
+
 ## [2.2.0] - 2026-12-23
 
 - Adjust v9 voxel density centring to half the density pixel size. Apply

@@ -109,6 +109,25 @@
     "_static/examples/y90_effective_energy/detected_spectrum.png",
     "_static/examples/y90_effective_energy/attenuation_maps.png"
    ]
+  },
+  "example_pages/y90_emission": {
+   "source": "examples/getting_started/plot_08_y90_emission.py",
+   "figures": [
+    "_static/examples/y90_emission/y90_spectrum.png",
+    "_static/examples/y90_emission/y90_distance.png"
+   ]
+  },
+  "example_pages/y90_post_radioembolization": {
+   "source": "examples/real_data/plot_19_y90_post_radioembolization.py",
+   "figures": [
+    "_static/examples/y90_post_radioembolization/y90_post_radioembolization.png"
+   ]
+  },
+  "example_pages/dual_isotope_cardiac": {
+   "source": "examples/real_data/plot_18_dual_isotope_cardiac.py",
+   "figures": [
+    "_static/examples/dual_isotope_cardiac/dual_isotope_cardiac.png"
+   ]
   }
  }
 }

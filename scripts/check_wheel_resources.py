@@ -32,7 +32,7 @@ EXPECTED_CONFIGS = frozenset(
     }
 )
 EXPECTED_DATA = frozenset(
-    {"bone.atn", "h2o.atn", "Schneider2000.json", "y90_bremsstrahlung.json"}
+    {"bone.atn", "h2o.atn", "Schneider2000.json", "bremsstrahlung.json"}
 )
 
 

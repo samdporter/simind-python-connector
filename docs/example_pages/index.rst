@@ -24,6 +24,7 @@ Getting Started
    custom_configuration
    multi_window
    scattwin_vs_penetrate
+   y90_emission
 
 Phantoms & CT Conversion
 ------------------------
@@ -78,3 +79,12 @@ Clinical Y-90
 
    y90_ct_conversion
    y90_effective_energy
+
+Synthetic SPECT examples
+------------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   dual_isotope_cardiac
+   y90_post_radioembolization

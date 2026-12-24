@@ -87,7 +87,7 @@ def run_case(prefix: str, scoring_routine: int) -> dict[str, object]:
     connector.add_runtime_switch("FI", "y90_tissue")
     connector.add_runtime_switch("CC", "ma-megp")
     connector.add_runtime_switch("NN", PHOTON_MULTIPLIER)
-    connector.add_runtime_switch("RR", 12345)
+    connector.add_runtime_switch("RR", 42)
     return connector.run()
 
 

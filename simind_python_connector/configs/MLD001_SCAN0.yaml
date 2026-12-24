@@ -94,7 +94,7 @@ parameters:
       description: Number of density images
     density_limit_border:
       index: 35
-      value: 0.01
+      value: 0.0
       description: Density limit at border
     shift_density_images_y:
       index: 36

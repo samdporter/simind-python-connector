@@ -34,6 +34,7 @@ def test_examples_navigation_has_one_duplication_free_root():
         "custom_configuration",
         "multi_window",
         "scattwin_vs_penetrate",
+        "y90_emission",
         "phantom_library",
         "density_conversion",
         "stir_osem",
@@ -47,6 +48,8 @@ def test_examples_navigation_has_one_duplication_free_root():
         "cil_rdp_svrg",
         "y90_ct_conversion",
         "y90_effective_energy",
+        "dual_isotope_cardiac",
+        "y90_post_radioembolization",
     ]
     assert (ROOT / "docs" / "example_pages" / "_template.rst.txt").is_file()
     assert (ROOT / "docs" / "_static" / "examples").is_dir()

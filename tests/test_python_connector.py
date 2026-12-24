@@ -4292,3 +4292,16 @@ def test_managed_voxel_centres_only_current_map_components(
     assert tuple(exported.get_value(i) for i in (17, 18, 36, 37)) == pytest.approx(
         expected
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cutoff", [-5.0, 55.0])
+def test_index_83_cutoff_warns_about_scatter_order(tmp_path, monkeypatch, cutoff):
+    connector = SimindPythonConnector(get("AnyScan.yaml"), tmp_path, "test")
+    connector.add_config_value(83, cutoff)
+    connector.set_energy_windows([75.0], [225.0], [0])
+    monkeypatch.setattr(connector.executor, "run_simulation", lambda *a, **k: None)
+    monkeypatch.setattr(connector, "_ensure_interfile_headers", lambda: [])
+    monkeypatch.setattr(connector, "_load_projection_outputs", lambda *a, **k: {})
+    with pytest.warns(UserWarning, match="Index 83.*MaxScatterOrder"):
+        connector.run()

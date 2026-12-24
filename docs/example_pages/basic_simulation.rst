@@ -18,20 +18,20 @@ a Tc-99m ``126–154 keV`` energy window with photon history multiplier
 .. code-block:: python
 
    connector = SimindPythonConnector(
-       configs.get("Example.yaml"), output_dir=output_dir, output_prefix="basic_seed_12345"
+       configs.get("Example.yaml"), output_dir=output_dir, output_prefix="basic_seed_42"
    )
    connector.configure_voxel_phantom(source=source, mu_map=mu_map, voxel_size_mm=4.0, scoring_routine=1)
    connector.configure_acquisition(geometry)
    connector.set_energy_windows([126.0], [154.0], [0])
    connector.add_runtime_switch("NN", 8)
-   connector.add_runtime_switch("RR", 12345)
+   connector.add_runtime_switch("RR", 42)
    outputs = connector.run()
    total = outputs["tot_w1"].projection  # shape (view, axial, bin)
 
 Seed comparison & output
 ------------------------
 
-The script runs twice with ``RR=12345`` and ``RR=54321`` and prints their
+The script runs twice with ``RR=42`` and ``RR=43`` and prints their
 projection sums and mean absolute difference. Differences come solely from
 Monte Carlo sampling noise; repeating a seed reproduces the projection array
 bit-for-bit.
@@ -41,4 +41,4 @@ bit-for-bit.
    :width: 100%
 
    Figure 1. Central slice of the input source, view 0 of the first run
-   (``RR=12345``), and its centre-row profile across the hot sphere.
+   (``RR=42``), and its centre-row profile across the hot sphere.

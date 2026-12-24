@@ -37,7 +37,7 @@ connector.set_energy_windows([126], [154], [0])
 connector.add_runtime_switch("FI", "tc99m")
 connector.add_runtime_switch("CC", "ma-lehr")
 connector.add_runtime_switch("NN", 1)
-connector.add_runtime_switch("RR", 12345)
+connector.add_runtime_switch("RR", 42)
 
 outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)
@@ -57,7 +57,7 @@ See [installation](https://simind-python-connector.readthedocs.io/en/latest/inst
   pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
   ```
 
-- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy (source data are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html)).
+- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy, plus synthetic Y-90 post-radioembolization and dual-isotope cardiac SPECT examples. Source data for the measured Y-90 pages are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html).
 
 ## License
 
