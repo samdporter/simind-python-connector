@@ -213,7 +213,9 @@ for Lu-177.
 ``connector.run(rotate_views=True)`` avoids this by rotating the maps and
 running each view at SIMIND's 0 degrees. It needs SciPy and a phantom from
 ``configure_voxel_phantom`` that lies inside the inscribed cylinder of the maps.
-MPI and orbit files are not supported. Each view is one SIMIND start (about
+It is an option of ``SimindPythonConnector`` only; the adaptors do not pass it
+on. MPI, orbit files and switches that move or replace the maps are not
+supported. Each view is one SIMIND start (about
 4 s extra), with seed ``RR`` (default 1) plus the view number; keep seeds below
 100, as large ones start slowly. An automatically contoured orbit follows the
 rotated maps, so its radii can differ slightly from an ordinary run.

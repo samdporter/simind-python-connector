@@ -1427,13 +1427,14 @@ class SimindPythonConnector(BaseConnector):
         timeout: Optional[float],
     ) -> dict[str, ProjectionResult]:
         operator = runtime_operator or RuntimeOperator()
-        switches = {**self.runtime_switches.switches, **operator.switches}
+        switches = self._validate_runtime_operator(operator).switches
+        self._outputs = None
         if (
             self._phantom_mode != "voxel"
             or self._mpi is not None
             or operator.orbit_file is not None
-            or any(switches.get(k) is not None for k in ("12", "29", "30", "41"))
-            or any(switches.get(k) for k in ("DI", "OR"))
+            or switches.keys()
+            & {"12", "29", "30", "41", "DI", "FD", "FS", "OR", "PR", "PU"}
             or any(self.config.get_value(i) for i in (16, 17, 18, 32, 36, 37, 39))
         ):
             raise ValueError(
@@ -1470,10 +1471,16 @@ class SimindPythonConnector(BaseConnector):
                 angle = (start + view * extent / n_views) % 360
                 for path, array in zip(paths, maps):
                     turned = rotate(array.astype(float), angle, (1, 2), False, order=1)
-                    np.round(turned).clip(0, MAX_SOURCE).astype(np.uint16).tofile(path)
+                    turned = turned.clip(0, MAX_SOURCE)
+                    if path is paths[0]:
+                        # Carry rounding errors over so that every view has the
+                        # same number of histories.
+                        total = np.cumsum(turned) * (array.sum() / turned.sum())
+                        turned = np.diff(np.round(total), prepend=0)
+                    np.round(turned).astype(np.uint16).tofile(path)
                 if radii is not None:
                     self._acquisition_radii_cm = [radii[view]]
-                run_operator = RuntimeOperator({**operator.switches, "RR": seed + view})
+                run_operator = RuntimeOperator({**switches, "RR": seed + view})
                 views.append(self.run(run_operator, timeout=timeout))
                 # Single-view headers have no orbit. SIMIND writes .cor when it
                 # contours the phantom (Index 42 < 0).
@@ -1491,6 +1498,8 @@ class SimindPythonConnector(BaseConnector):
             self._acquisition_radii_cm = radii
             for path, array in zip(paths, maps):
                 array.tofile(path)
+            self.config_for_export().save_file(self.output_dir / self.output_prefix)
+            self._outputs = None
 
         outputs = {}
         for key, last in views[-1].items():
