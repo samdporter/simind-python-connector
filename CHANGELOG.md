@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add `run(rotate_views=True)` for voxel phantoms. SIMIND 8 and 9.1 beta
+  attenuate strongly oblique photons (septal penetration, collimator scatter)
+  wrongly away from their 0 degree view; this runs each view there with rotated
+  maps. `run()` warns when this applies and the option is off.
+
 ## [2.3.0] - 2026-12-24
 
 - Y-90 uses SIMIND's own `y90.isd` instead of packaged spectra. **Y-90 counts
