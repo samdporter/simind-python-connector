@@ -14,7 +14,7 @@ import platform
 import re
 import shutil
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -1205,6 +1205,7 @@ class SimindPythonConnector(BaseConnector):
         runtime_operator: Optional[RuntimeOperator] = None,
         *,
         timeout: Optional[float] = None,
+        rotate_views: bool = False,
     ) -> dict[str, ProjectionResult]:
         """Run SIMIND and return projection outputs as NumPy arrays.
 
@@ -1214,7 +1215,23 @@ class SimindPythonConnector(BaseConnector):
         raising ``quantization_scale`` up to ``1.0`` scales histories linearly
         with finer ``int16`` dynamic range/precision, so ``NN`` should remain
         ``1`` until ``quantization_scale == 1.0``.
+
+        rotate_views=True runs a voxel phantom one view at a time, rotating the
+        maps (needs SciPy) so that each view is at SIMIND's 0 degrees, where
+        strongly oblique photons are attenuated correctly. Seeds are RR (default
+        1) plus the view number; .res and .spe files describe the last view.
         """
+        if rotate_views:
+            return self._run_rotated_views(runtime_operator, timeout)
+        if (
+            self._phantom_mode == "voxel"
+            and self.config.get_value(53) == 1
+            and (self.config.get_value(29) > 1 or self.config.get_value(41) % 360)
+        ):
+            self.logger.warning(
+                "SIMIND attenuates strongly oblique photons wrongly away from its "
+                "0 degree view; use run(rotate_views=True)"
+            )
         self._outputs = None
         self._orbit_source_paths = ()
 
@@ -1403,6 +1420,107 @@ class SimindPythonConnector(BaseConnector):
         )
         self._outputs = self._load_projection_outputs(header_files)
         return self._outputs
+
+    def _run_rotated_views(
+        self,
+        runtime_operator: Optional[RuntimeOperator],
+        timeout: Optional[float],
+    ) -> dict[str, ProjectionResult]:
+        operator = runtime_operator or RuntimeOperator()
+        switches = {**self.runtime_switches.switches, **operator.switches}
+        if (
+            self._phantom_mode != "voxel"
+            or self._mpi is not None
+            or operator.orbit_file is not None
+            or any(switches.get(k) is not None for k in ("12", "29", "30", "41"))
+            or any(switches.get(k) for k in ("DI", "OR"))
+            or any(self.config.get_value(i) for i in (16, 17, 18, 32, 36, 37, 39))
+        ):
+            raise ValueError(
+                "rotate_views needs a voxel phantom from configure_voxel_phantom "
+                "with default orientation and no map shifts, MPI, orbit file or "
+                "geometry switches"
+            )
+        from scipy.ndimage import rotate
+
+        n_views = int(self.config.get_value(29))
+        extent = float(self.config.get_value(30))
+        start = float(self.config.get_value(41))
+        shape = tuple(int(self.config.get_value(i)) for i in (34, 81, 78))
+        paths = [
+            self.output_dir / f"{self.output_prefix}{suffix}"
+            for suffix in ("_src.smi", "_dns.dmi")
+        ]
+        maps = [np.fromfile(path, np.uint16).reshape(shape) for path in paths]
+        y, x = np.indices(shape[1:]) - (np.array(shape[1:]) - 1)[:, None, None] / 2
+        outside = np.hypot(y, x) > min(shape[1:]) / 2
+        # Density is in mg/cm^3; air in the corners may be lost.
+        if maps[0][:, outside].any() or (maps[1][:, outside] > 100).any():
+            raise ValueError(
+                "rotate_views needs the source and attenuator inside the inscribed "
+                "cylinder of the maps; pad them"
+            )
+        radii = self._acquisition_radii_cm
+        seed = int(switches.get("RR", 1))
+        views, radii_mm, contoured = [], [], False
+        try:
+            self.config.set_value(29, 1)
+            self.config.set_value(41, 0.0)
+            for view in range(n_views):
+                angle = (start + view * extent / n_views) % 360
+                for path, array in zip(paths, maps):
+                    turned = rotate(array.astype(float), angle, (1, 2), False, order=1)
+                    np.round(turned).clip(0, MAX_SOURCE).astype(np.uint16).tofile(path)
+                if radii is not None:
+                    self._acquisition_radii_cm = [radii[view]]
+                run_operator = RuntimeOperator({**operator.switches, "RR": seed + view})
+                views.append(self.run(run_operator, timeout=timeout))
+                # Single-view headers have no orbit. SIMIND writes .cor when it
+                # contours the phantom (Index 42 < 0).
+                orbit = self.output_dir / f"{self.output_prefix}.cor"
+                if radii is not None:
+                    radius_cm = radii[view]
+                elif orbit.is_file():
+                    radius_cm, contoured = float(orbit.read_text().split()[0]), True
+                else:
+                    radius_cm = self.config.get_value(12)
+                radii_mm.append(round(radius_cm * SIMIND_VOXEL_UNIT_CONVERSION, 1))
+        finally:
+            self.config.set_value(29, n_views)
+            self.config.set_value(41, start)
+            self._acquisition_radii_cm = radii
+            for path, array in zip(paths, maps):
+                array.tofile(path)
+
+        outputs = {}
+        for key, last in views[-1].items():
+            np.concatenate([v[key].projection for v in views]).tofile(last.data_path)
+            header = InterfileHeader.from_file(last.header_path)
+            duration = float(header.get("image duration (sec) [1]"))
+            header.set("image duration (sec) [1]", duration * n_views)
+            header.set("!number of projections", n_views)
+            header.set("!extent of rotation", abs(extent))
+            header.set("!direction of rotation", "CCW" if extent < 0 else "CW")
+            header.set("start angle", (start + 180) % 360)
+            circular = radii is None and not contoured
+            header.set("orbit", "circular" if circular else "non-circular")
+            header.set(
+                "Radius" if circular else "Radii",
+                radii_mm[0] if circular else radii_mm,
+            )
+            header.write(last.header_path)
+            # SIMIND's own header still describes a single view.
+            last.header_path.with_suffix(".h00").unlink(missing_ok=True)
+            stacked = load_interfile_array(last.header_path)
+            outputs[key] = replace(
+                last,
+                projection=stacked.array,
+                metadata={**last.metadata, **stacked.metadata},
+            )
+        for path in self.output_dir.glob(f"{self.output_prefix}.h[0-9][0-9]"):
+            path.unlink()
+        self._outputs = outputs
+        return outputs
 
     def get_outputs(self) -> dict[str, ProjectionResult]:
         """Return cached outputs from the last completed run."""

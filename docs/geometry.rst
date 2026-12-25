@@ -198,3 +198,22 @@ Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
 before launch for connector-managed voxel phantoms. Configuration-defined and
 library maps with non-default orientations retain their raw shifts. Analytic
 phantoms and v8 voxel maps are unaffected.
+
+Oblique photons away from 0 degrees
+-----------------------------------
+
+SIMIND 8.0 and 9.1 beta (builds of 15 and 23 December 2026) attenuate photons
+that leave a voxel phantom at a large angle to the camera axis along the wrong
+azimuth, at every camera angle except SIMIND's 0 degrees (180 degrees in STIR).
+At SIMIND's 180 degrees the pattern is mirrored. Near-axis photons are
+unaffected. It matters with septal penetration and collimator scatter (Index
+53 = 1) of high-energy photons, for example from Y-90, Ac-225 or I-131, and less
+for Lu-177.
+
+``connector.run(rotate_views=True)`` avoids this by rotating the maps and
+running each view at SIMIND's 0 degrees. It needs SciPy and a phantom from
+``configure_voxel_phantom`` that lies inside the inscribed cylinder of the maps.
+MPI and orbit files are not supported. Each view is one SIMIND start (about
+4 s extra), with seed ``RR`` (default 1) plus the view number; keep seeds below
+100, as large ones start slowly. An automatically contoured orbit follows the
+rotated maps, so its radii can differ slightly from an ordinary run.
