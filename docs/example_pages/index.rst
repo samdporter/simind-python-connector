@@ -87,4 +87,5 @@ Synthetic SPECT examples
    :maxdepth: 1
 
    dual_isotope_cardiac
+   spectral_unmixing
    y90_post_radioembolization

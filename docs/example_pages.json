@@ -128,6 +128,13 @@
    "figures": [
     "_static/examples/dual_isotope_cardiac/dual_isotope_cardiac.png"
    ]
+  },
+  "example_pages/spectral_unmixing": {
+   "source": "examples/cil/plot_18_spectral_unmixing.py",
+   "figures": [
+    "_static/examples/spectral_unmixing/matched_reconstructions.png",
+    "_static/examples/spectral_unmixing/matched_detector_views.png"
+   ]
   }
  }
 }

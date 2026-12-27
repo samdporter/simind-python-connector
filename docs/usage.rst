@@ -121,6 +121,11 @@ Give each isotope a SIMIND isotope file and, if needed, its own activity map. He
 
 Use ``activity_weight`` for branching ratios.
 
+For a joint two-isotope, multi-window reconstruction example, see
+:doc:`example_pages/spectral_unmixing`. It demonstrates response calibration and
+fixed or refreshed additive scatter with SIRF/CIL operators. Its documented
+monoenergetic pilot assumptions are part of that example.
+
 Other beta emitters
 ~~~~~~~~~~~~~~~~~~~
 

@@ -49,6 +49,7 @@ def test_examples_navigation_has_one_duplication_free_root():
         "y90_ct_conversion",
         "y90_effective_energy",
         "dual_isotope_cardiac",
+        "spectral_unmixing",
         "y90_post_radioembolization",
     ]
     assert (ROOT / "docs" / "example_pages" / "_template.rst.txt").is_file()

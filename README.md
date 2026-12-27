@@ -58,6 +58,7 @@ See [installation](https://simind-python-connector.readthedocs.io/en/latest/inst
   ```
 
 - `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy, plus synthetic Y-90 post-radioembolization and dual-isotope cardiac SPECT examples. Source data for the measured Y-90 pages are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html).
+- `examples/cil/plot_18_spectral_unmixing.py`: illustrative Tc-99m/I-123 joint spectral reconstruction with SIRF and CIL; the [gallery page](https://simind-python-connector.readthedocs.io/en/latest/example_pages/spectral_unmixing.html) lists assumptions and run commands.
 
 ## License
 
