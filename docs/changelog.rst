@@ -7,6 +7,20 @@ All notable changes to this project are documented in this file.
 
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`_, and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
+2.4.0 - 2026-12-27
+------------------
+
+- Add ``run(rotate_views=True)`` for voxel phantoms. SIMIND 8 and 9.1 beta
+  attenuate strongly oblique photons (septal penetration, collimator scatter)
+  wrongly away from their 0 degree view; this runs each view there with rotated
+  maps. ``run()`` warns when this applies and the option is off.
+- Add the SIRF/CIL Tc-99m/I-123 joint spectral reconstruction example with
+  response calibration and fixed, known, and refreshed scatter comparisons. Its
+  recorded 60-view rods figures are illustrative output from one Monte Carlo
+  realization (seed 42): separate monoenergetic, unit-yield parent runs are
+  summed before Poisson sampling, and no collimator resolution model is used.
+  They are not quantitative validation or a performance benchmark.
+
 2.3.0 - 2026-12-24
 ------------------
 
