@@ -9,6 +9,7 @@ import yaml
 
 from simind_python_connector import SimulationConfig
 from simind_python_connector.configs import get
+from simind_python_connector.core.config import RuntimeSwitches
 
 
 # Most tests here are unit tests that don't require SIRF
@@ -413,7 +414,7 @@ def test_short_smc_validate_parameters_reports_missing_without_mutating(
     assert config.data == [1.0]
 
 
-@pytest.mark.parametrize("energy", [-140.0, -208.0])
+@pytest.mark.parametrize("energy", [-140.0, -208.0, -511.0])
 def test_validate_parameters_accepts_negative_isotope_photon_energy(energy, capsys):
     config = SimulationConfig(get("Example.yaml"))
     config.set_value("photon_energy", energy)
@@ -422,10 +423,10 @@ def test_validate_parameters_accepts_negative_isotope_photon_energy(energy, caps
 
     output = capsys.readouterr().out
     assert result is True
-    assert "Photon energy outside typical range (10-500 keV)" not in output
+    assert "Photon energy outside typical range (10-1000 keV)" not in output
 
 
-@pytest.mark.parametrize("energy", [-600.0, -1.0, 0.0, 5.0, 600.0])
+@pytest.mark.parametrize("energy", [-1500.0, -1.0, 0.0, 5.0, 1500.0])
 def test_validate_parameters_warns_for_out_of_range_photon_energy(energy, capsys):
     config = SimulationConfig(get("Example.yaml"))
     config.set_value("photon_energy", energy)
@@ -434,7 +435,11 @@ def test_validate_parameters_warns_for_out_of_range_photon_energy(energy, capsys
 
     output = capsys.readouterr().out
     assert result is False
-    assert "Photon energy outside typical range (10-500 keV)" in output
+    assert "Photon energy outside typical range (10-1000 keV)" in output
+
+
+def test_runtime_switches_fi_description_mentions_isd():
+    assert ".isd" in RuntimeSwitches().standard_switch_dict["FI"]
 
 
 # ---------------------------------------------------------------------------

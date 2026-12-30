@@ -552,7 +552,9 @@ class SimulationConfig:
             "shift_source_y": "Shift of source in y-direction (cm)",
             "shift_source_z": "Shift of source in z-direction (cm)",
             "photon_direction": "Photon direction code (2=isotropic typical)",
-            "emitted_photons_per_decay": "Number of photons emitted per decay",
+            "emitted_photons_per_decay": (
+                "Number of photons emitted per decay (ignored with .isd spectrum files)"
+            ),
             "source_activity": "Source activity in MBq",
             "number_photon_histories": (
                 "Number of photon histories to simulate (10^6 typical minimum)"
@@ -936,8 +938,8 @@ class SimulationConfig:
         photon_energy = self._optional_value("photon_energy")
         if photon_energy is None:
             warnings.append("Cannot validate photon energy: not present")
-        elif abs(photon_energy) < 10 or abs(photon_energy) > 500:
-            warnings.append("Photon energy outside typical range (10-500 keV)")
+        elif abs(photon_energy) < 10 or abs(photon_energy) > 1000:
+            warnings.append("Photon energy outside typical range (10-1000 keV)")
 
         # Energy window validation
         upper_window = self._optional_value("upper_window_threshold")
@@ -1294,7 +1296,7 @@ class RuntimeSwitches:
             "FE": "Energy resolution file",
             "FW": "Window file name",
             "FZ": "Zubal file",
-            "FI": "Input file",
+            "FI": "Isotope/spectrum (.isd) file base name",
             "FD": "Density map base name",
             "FS": "Source map base name",
             "I2": "Image files stored as 16-bit integer matrices",

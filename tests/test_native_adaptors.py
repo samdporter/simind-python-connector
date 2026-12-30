@@ -919,6 +919,23 @@ def test_ground_truth_of_a_voxel_phantom(cls, patch, image_cls, tmp_path, monkey
 
 
 @pytest.mark.parametrize("cls, patch, image_cls", _CASES)
+def test_ground_truth_energy_kev_override(cls, patch, image_cls, tmp_path, monkeypatch):
+    patch(monkeypatch)
+    adaptor = _make_adaptor(cls, tmp_path)
+    adaptor.add_config_value(1, -1.0)
+    activity = np.ones((2, 3, 4), dtype=np.float32)
+    density = np.full((2, 3, 4), 1.5, dtype=np.float32)
+    adaptor.set_phantom(VoxelPhantom(activity, density, (4.0, 4.0, 4.0)))
+    template = image_cls(np.zeros((2, 3, 4)))
+
+    _, truth_mu = adaptor.get_ground_truth(template, energy_kev=208.0)
+    expected = 1.5 * float(get_attenuation_coefficient("water", 208.0))
+    np.testing.assert_allclose(truth_mu.as_array(), expected, rtol=1e-6)
+    with pytest.raises(ValueError, match="energy_kev"):
+        adaptor.get_ground_truth(template, energy_kev=0.0)
+
+
+@pytest.mark.parametrize("cls, patch, image_cls", _CASES)
 def test_ground_truth_of_an_analytic_phantom(
     cls, patch, image_cls, tmp_path, monkeypatch
 ):

@@ -11,6 +11,7 @@ from simind_python_connector import (
     physics,
     y90,
 )
+from simind_python_connector.core.types import ScoringRoutine
 
 
 pytestmark = pytest.mark.unit
@@ -108,6 +109,66 @@ def test_own_spectrum_is_written(connector, tmp_path):
     physics.configure_simind_spectrum(connector, lines, collimator="ma-hegp", **WINDOWS)
     assert (tmp_path / "mine.isd").read_text() == "218.1200\t1.1400E-01\n"
     assert connector.runtime_switches.switches["CC"] == "ma-hegp"
+
+
+def test_isd_suffix_is_stripped_for_builtin_name(connector, tmp_path):
+    physics.configure_simind_spectrum(connector, "fr221.isd", **WINDOWS)
+    assert connector.runtime_switches.switches["FI"] == "fr221"
+    assert not list(tmp_path.glob("*.isd"))
+
+
+def test_external_isd_path_is_staged_and_missing_raises(connector, tmp_path):
+    src_dir = tmp_path / "external"
+    src_dir.mkdir()
+    src = src_dir / "chain.isd"
+    src.write_text("218.1200\t1.1400E-01\n", encoding="utf-8")
+
+    physics.configure_simind_spectrum(connector, src, **WINDOWS)
+    assert connector.runtime_switches.switches["FI"] == "chain"
+    assert (tmp_path / "chain.isd").read_text(encoding="utf-8") == src.read_text(
+        encoding="utf-8"
+    )
+
+    with pytest.raises(FileNotFoundError, match="missing.isd"):
+        physics.configure_simind_spectrum(connector, src_dir / "missing.isd", **WINDOWS)
+
+
+def test_scatter_orders_and_empty_windows(connector, tmp_path):
+    physics.configure_simind_spectrum(connector, "fr221", scatter_orders=[2], **WINDOWS)
+    win_text = (tmp_path / "test.win").read_text(encoding="utf-8").strip()
+    assert win_text.split(",")[-1] == "2"
+
+    other = SimindPythonConnector(
+        configs.get("Example.yaml"), tmp_path / "empty", "test"
+    )
+    other.add_config_value(1, 140.0)
+    with pytest.raises(ValueError, match="At least one energy window"):
+        physics.configure_simind_spectrum(
+            other, "fr221", window_low_kev=[], window_high_kev=[]
+        )
+    assert "FI" not in other.runtime_switches.switches
+    assert other.config.get_value(1) == 140.0
+
+
+def test_penetrate_spectrum_sets_index_20_21_without_win(tmp_path):
+    connector = SimindPythonConnector(
+        configs.get("Example.yaml"), tmp_path, "test", quantization_scale=1.0
+    )
+    connector.add_config_value(84, ScoringRoutine.PENETRATE.value)
+
+    with pytest.raises(ValueError, match="single energy window"):
+        physics.configure_simind_spectrum(
+            connector,
+            "fr221",
+            window_low_kev=[196.0, 396.0],
+            window_high_kev=[240.0, 484.0],
+        )
+
+    physics.configure_simind_spectrum(connector, "fr221", **WINDOWS)
+    assert connector.config.get_value(1) == -218.0
+    assert connector.config.get_value(20) == 240.0
+    assert connector.config.get_value(21) == 196.0
+    assert not (tmp_path / "test.win").exists()
 
 
 def test_run_multi_component():
