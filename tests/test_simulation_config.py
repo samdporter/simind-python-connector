@@ -413,6 +413,30 @@ def test_short_smc_validate_parameters_reports_missing_without_mutating(
     assert config.data == [1.0]
 
 
+@pytest.mark.parametrize("energy", [-140.0, -208.0])
+def test_validate_parameters_accepts_negative_isotope_photon_energy(energy, capsys):
+    config = SimulationConfig(get("Example.yaml"))
+    config.set_value("photon_energy", energy)
+
+    result = config.validate_parameters()
+
+    output = capsys.readouterr().out
+    assert result is True
+    assert "Photon energy outside typical range (10-500 keV)" not in output
+
+
+@pytest.mark.parametrize("energy", [-600.0, -1.0, 0.0, 5.0, 600.0])
+def test_validate_parameters_warns_for_out_of_range_photon_energy(energy, capsys):
+    config = SimulationConfig(get("Example.yaml"))
+    config.set_value("photon_energy", energy)
+
+    result = config.validate_parameters()
+
+    output = capsys.readouterr().out
+    assert result is False
+    assert "Photon energy outside typical range (10-500 keV)" in output
+
+
 # ---------------------------------------------------------------------------
 # C) YAML robustness
 # ---------------------------------------------------------------------------

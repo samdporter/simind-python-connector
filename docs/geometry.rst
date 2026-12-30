@@ -105,7 +105,10 @@ Mu-map types and Flag 11
 (``StirSimindAdaptor``, ``SirfSimindAdaptor``, ``PyTomographySimindAdaptor``):
 
 - ``"attenuation"`` (default): linear attenuation in cm\ :sup:`-1` at
-  ``mu_map_energy_kev`` (defaults to ``abs(Index 1)``).
+  ``mu_map_energy_kev`` (defaults to ``abs(Index 1)``). For multi-emission or
+  decay-chain spectra where Index 1 is negative, pass ``mu_map_energy_kev``
+  explicitly or use ``"density"`` / ``"hu"``, especially if Index 1 is set to
+  a dummy negative flag such as ``-1``.
 - ``"density"``: mass density in g/cm\ :sup:`3`.
 - ``"hu"``: CT Hounsfield units, converted via the Schneider2000 model
   (``hu_to_density_schneider``).
