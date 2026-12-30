@@ -523,7 +523,8 @@ class SimulationConfig:
         descriptions = {
             # Source parameters
             "photon_energy": (
-                "Photon energy in keV (e.g., 140 for 99mTc, 208 for 177Lu)"
+                "Photon energy in keV (e.g., 140 for 99mTc, 208 for 177Lu; "
+                "negative values select SIMIND isotope/spectrum mode)"
             ),
             "source_half_length": "Source half-length in cm",
             "source_half_width": "Source half-width in cm",
@@ -914,11 +915,12 @@ class SimulationConfig:
         """
         warnings = []
 
-        # Energy validation
+        # Energy validation: negative Index 1 enables SIMIND isotope/spectrum mode,
+        # with abs(Index 1) still serving as the nominal/window energy in keV.
         photon_energy = self._optional_value("photon_energy")
         if photon_energy is None:
             warnings.append("Cannot validate photon energy: not present")
-        elif photon_energy < 10 or photon_energy > 500:
+        elif abs(photon_energy) < 10 or abs(photon_energy) > 500:
             warnings.append("Photon energy outside typical range (10-500 keV)")
 
         # Energy window validation

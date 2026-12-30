@@ -866,6 +866,24 @@ class SimindPythonConnector(BaseConnector):
         density_u16 = np.clip(np.round(density), 0, np.iinfo(np.int16).max).astype(
             np.uint16
         )
+        if (
+            cfg.get_flag(11)
+            and mu_map_type == "attenuation"
+            and float(mu_map_array.max()) > 0
+            and int(density_u16.max()) == 0
+        ):
+            effective_energy = (
+                float(mu_map_energy_kev)
+                if mu_map_energy_kev is not None
+                else abs(float(cfg.get_value("photon_energy")))
+            )
+            self.logger.warning(
+                "Non-zero attenuation map converted at %.3g keV rounded to an "
+                "all-zero density map; check Index 1 (photon_energy), pass "
+                "mu_map_energy_kev explicitly, or supply mu_map_type='density' "
+                "or 'hu'",
+                effective_energy,
+            )
         dns_prefix = f"{self.output_prefix}_dns"
         density_path = self.output_dir / f"{dns_prefix}.dmi"
         density_u16.tofile(density_path)

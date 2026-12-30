@@ -1279,6 +1279,44 @@ def test_python_connector_negative_photon_energy_converts_like_positive(
     assert np.array_equal(written[0], written[1])
 
 
+@pytest.mark.unit
+def test_python_connector_warns_when_attenuation_rounds_to_zero_density(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    source = np.ones((4, 4, 4), dtype=np.float32)
+    mu_map = np.full_like(source, 0.15)
+
+    connector = SimindPythonConnector(
+        config_source=get("Example.yaml"),
+        output_dir=tmp_path / "implicit",
+        output_prefix="case01",
+    )
+    connector.get_config().set_flag(11, True)
+    connector.add_config_value(1, -1.0)
+    with caplog.at_level("WARNING"):
+        _, density_path = connector.configure_voxel_phantom(
+            source, mu_map, voxel_size_mm=4.0
+        )
+    assert np.fromfile(density_path, dtype=np.uint16).max() == 0
+    assert "all-zero density map" in caplog.text
+    assert "mu_map_energy_kev" in caplog.text
+
+    caplog.clear()
+    explicit = SimindPythonConnector(
+        config_source=get("Example.yaml"),
+        output_dir=tmp_path / "explicit",
+        output_prefix="case01",
+    )
+    explicit.get_config().set_flag(11, True)
+    explicit.add_config_value(1, -1.0)
+    with caplog.at_level("WARNING"):
+        _, explicit_density_path = explicit.configure_voxel_phantom(
+            source, mu_map, voxel_size_mm=4.0, mu_map_energy_kev=140.0
+        )
+    assert np.fromfile(explicit_density_path, dtype=np.uint16).max() > 900
+    assert "all-zero density map" not in caplog.text
+
+
 def _write_projection(tmp_path: Path, name: str, shape: tuple, declared: tuple):
     data_path = tmp_path / f"{name}.a00"
     np.zeros(shape, dtype=np.float32).tofile(data_path)
