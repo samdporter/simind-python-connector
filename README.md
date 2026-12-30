@@ -1,6 +1,9 @@
 # simind-python-connector
 
-Python tools for running the SIMIND Monte Carlo SPECT simulator and returning projections as NumPy arrays or native STIR, SIRF, and PyTomography objects (Python >= 3.10). SIMIND is licensed separately and is not included; this project is independent of SIMIND and Lund University.
+Run the SIMIND Monte Carlo SPECT simulator from Python and read projections as
+NumPy arrays or native STIR, SIRF, and PyTomography objects. Requires Python
+3.10 or newer. The licensed SIMIND executable, `smc_dir` and manual are not
+included; obtain and install SIMIND separately.
 
 ## Quick Start
 
@@ -10,15 +13,15 @@ Install the package (add `[examples]` for plotting dependencies):
 pip install simind-python-connector
 ```
 
-Download [SIMIND and its manual](https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads) separately. Use the matching `smc_dir` and keep the trailing slash. This example uses the tested Linux V9.1 beta Intel build from 23 December 2026.
+Download [SIMIND and its manual](https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads) separately. V8 is the supported default; V9 is experimental. Point the connector to the executable and matching `smc_dir` (keep the trailing slash):
 
 ```bash
-export SIMIND_BIN=/path/to/simind-v9/simind
-export SMC_DIR=/path/to/simind-v9/smc_dir/
-export SIMIND_VERSION=9
+export SIMIND_BIN=/path/to/simind-v8/simind
+export SMC_DIR=/path/to/simind-v8/smc_dir/
+export SIMIND_VERSION=8
 ```
 
-Earlier Linux v9 builds could crash or silently corrupt SCATTWIN projections. For v8, change both paths and set `SIMIND_VERSION=8` (the connector default).
+Some V9 builds have crashed or produced incorrect SCATTWIN projections. Validate the executable and execution mode with an extended source before quantitative use; see the [validation notes](https://simind-python-connector.readthedocs.io/en/latest/simind_validation.html).
 
 Run a simulation from Python (no STIR, SIRF, or PyTomography required):
 
@@ -43,21 +46,13 @@ outputs = connector.run()
 print(outputs["tot_w1"].projection.shape)
 ```
 
-See [installation](https://simind-python-connector.readthedocs.io/en/latest/installation.html) and [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples).
+The result is a dictionary of projection components; each value has a NumPy
+array shaped `(view, axial, bin)` and paths to its Interfile header and data.
+See [installation](https://simind-python-connector.readthedocs.io/en/latest/installation.html), the [usage guide](https://simind-python-connector.readthedocs.io/en/latest/usage.html), and [geometry conventions](https://simind-python-connector.readthedocs.io/en/latest/geometry.html).
 
-## Documentation & Examples
+## Documentation
 
-- [Workflow tutorial](https://simind-python-connector.readthedocs.io/en/latest/tutorial.html): progressive guide from a basic simulation to reconstruction and Monte Carlo scatter correction.
-- [Example gallery](https://simind-python-connector.readthedocs.io/en/latest/example_pages/index.html): downloadable scripts and figures.
-- `examples/getting_started/` and `examples/phantoms/`: core simulations, energy windows, custom configs, SCATTWIN vs. PENETRATE, density conversion, and analytic/library phantoms.
-- `examples/backends/`: STIR, SIRF, and PyTomography adaptors, plus the [DICOM projection recipe](https://simind-python-connector.readthedocs.io/en/latest/example_pages/dicom_recipe.html).
-- `examples/mc_scatter/` and `examples/cil/`: Monte Carlo scatter and residual correction with SIRF OSEM and CIL. The NEMA/IEC examples also require:
-
-  ```bash
-  pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
-  ```
-
-- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy, plus synthetic Y-90 post-radioembolization and dual-isotope cardiac SPECT examples. Source data for the measured Y-90 pages are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html).
+Start with the [workflow tutorial](https://simind-python-connector.readthedocs.io/en/latest/tutorial.html), then use the [example gallery](https://simind-python-connector.readthedocs.io/en/latest/example_pages/index.html) for runnable scripts and figures. See [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html) for the locally supplied Y-90 study data.
 
 ## License
 

@@ -96,6 +96,34 @@ def test_move_emission_leaves_air_empty(y90_brems):
     assert 0 < emission.sum() < 1
 
 
+@pytest.mark.parametrize("directions", [2, 4, 32])
+def test_move_emission_conserves_in_water_for_any_direction_count(directions):
+    # All emission occurs within 1 mm, far from the boundary of this map.
+    cdf = physics.RadialRangeCDF(np.array([0.0, 0.1]), np.array([0.0, 1.0]))
+    emission = physics.move_emission(
+        _point(11),
+        np.ones((11,) * 3),
+        (2, 2, 2),
+        cdf,
+        num_directions=directions,
+    )
+    assert emission.sum() == pytest.approx(1.0)
+
+
+def test_direction_samples_are_exact_opposite_pairs():
+    directions = physics._directions(10)
+    np.testing.assert_allclose(directions[5:], -directions[:5])
+
+
+@pytest.mark.parametrize("directions", [0, -1, 1, 3, 1.5, True])
+def test_move_emission_rejects_invalid_direction_counts(directions):
+    cdf = physics.RadialRangeCDF(np.array([0.0, 0.1]), np.array([0.0, 1.0]))
+    with pytest.raises(ValueError, match="even integer >= 2"):
+        physics.move_emission(
+            _point(3), np.ones((3,) * 3), (2, 2, 2), cdf, num_directions=directions
+        )
+
+
 def test_simind_file_is_used_by_name(connector, tmp_path):
     physics.configure_simind_spectrum(connector, "fr221", **WINDOWS)
     assert connector.runtime_switches.switches["FI"] == "fr221"
@@ -134,6 +162,70 @@ def test_run_multi_component():
     total = result.total_outputs["tot_w1"]
     np.testing.assert_allclose(total.projection, 15.2)
     assert total.header_path is None
+
+
+@pytest.mark.parametrize(
+    "components, activity, total_activity, message",
+    [
+        ([], np.ones((2, 2, 2)), 10.0, "at least one component"),
+        (
+            [physics.EmissionComponent("fr", "fr221")],
+            np.zeros((2, 2, 2)),
+            10.0,
+            "positive total activity",
+        ),
+        (
+            [physics.EmissionComponent("fr", "fr221")],
+            np.ones((2, 2, 2)),
+            -1.0,
+            "total_activity_mbq must be finite and > 0",
+        ),
+        (
+            [physics.EmissionComponent("fr", "fr221", activity_weight=-0.5)],
+            np.ones((2, 2, 2)),
+            10.0,
+            "activity_weight.*non-negative",
+        ),
+    ],
+)
+def test_run_multi_component_rejects_empty_components_and_invalid_activity(
+    components, activity, total_activity, message
+):
+    with pytest.raises(ValueError, match=message):
+        physics.run_multi_component(
+            lambda *args: {},
+            components,
+            activity,
+            activity,
+            (4, 4, 4),
+            total_activity_mbq=total_activity,
+        )
+
+
+def test_run_multi_component_rejects_simulation_without_projection_outputs():
+    activity = np.ones((2, 2, 2))
+    with pytest.raises(ValueError, match="returned no projections"):
+        physics.run_multi_component(
+            lambda *args: {},
+            [physics.EmissionComponent("fr", "fr221")],
+            activity,
+            activity,
+            (4, 4, 4),
+            total_activity_mbq=10,
+        )
+
+
+def test_run_multi_component_rejects_zero_mbq():
+    activity = np.ones((2, 2, 2))
+    with pytest.raises(ValueError, match="total_activity_mbq.*> 0"):
+        physics.run_multi_component(
+            lambda *args: {},
+            [physics.EmissionComponent("fr", "fr221")],
+            activity,
+            activity,
+            (4, 4, 4),
+            total_activity_mbq=0,
+        )
 
 
 def test_configure_y90_moves_and_scales_the_source(connector, tmp_path):

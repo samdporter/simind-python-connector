@@ -1,16 +1,17 @@
-Core Imaging Library (CIL) Examples
----------------------------------
+Core Imaging Library (CIL)
+--------------------------
 
-Examples demonstrating regularised iterative reconstruction using the Core Imaging Library (CIL) backend with SIMIND projection operators.
+Regularised reconstructions using CIL with SIMIND projection operators.
 
-- ``plot_14_cil_scatter.py``: CIL OSEM reconstruction with SIMIND-generated scatter estimation.
-- ``plot_15_cil_rdp_svrg.py``: Advanced CIL regularised reconstruction using Robust Prior (RDP) and SVRG.
+- ``plot_14_cil_scatter.py``: CIL ISTA with refreshed SIMIND scatter estimates.
+- ``plot_15_cil_rdp_svrg.py``: SIRF relative difference prior (RDP) with CIL SVRG, compared with OSEM.
 
 Prerequisites
 -------------
 
-Requires CIL and core connectors:
+Requires SIMIND, SIRF, CIL and ``phantomgen``. Install CIL using its own
+instructions, then install the examples extra:
 
 .. code-block:: bash
 
-   pip install "simind-python-connector[cil]"
+   pip install "simind-python-connector[examples]"

@@ -1,6 +1,10 @@
 .git
 .venv
 simind
+/simind_manual.pdf
+/Simind_v90.pdf
+/smc_dir/
+/simind_mpi
 dist
 build
 *.egg-info

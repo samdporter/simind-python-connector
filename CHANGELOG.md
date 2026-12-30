@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Add `run(rotate_views=True)` for voxel phantoms. SIMIND 8 and 9.1 beta
-  attenuate strongly oblique photons (septal penetration, collimator scatter)
-  wrongly away from their 0 degree view; this runs each view there with rotated
-  maps. `run()` warns when this applies and the option is off.
+- Reject duplicate output keys, invalid multi-component activity maps, and
+  mismatched projection shapes. Require positive effective activity per
+  component and an even, positive number of opposite transport directions.
+- Preserve fractional DICOM start angles and durations. Infer elapsed time only
+  from supported rotation timing, and omit split durations when window coverage
+  cannot be established.
+- Pin Docker base images; reject significant density or source-weight loss
+  during voxel rotation.
+- Validate additive correction floors as finite values.
+- Add `run(rotate_views=True)` to simulate each voxel-phantom view at SIMIND's
+  zero-degree view, working around incorrect oblique-photon attenuation in
+  SIMIND 8 and 9.1 beta. `run()` warns when the workaround applies but is off.
 
 ## [2.3.0] - 2026-12-24
 

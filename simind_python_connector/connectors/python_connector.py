@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import logging
 import math
 import numbers
@@ -63,6 +64,99 @@ ConfigSource = Union[str, os.PathLike[str], SimulationConfig]
 PathLike = Union[str, os.PathLike[str]]
 
 ZERO_HISTORY_WARNING_FRACTION = 0.01
+
+
+@functools.lru_cache(maxsize=1)
+def _rotation_area_operator(height: int, width: int, angle: float):
+    """Build reusable sparse overlap weights for one 2-D map and angle."""
+    radians = math.radians(angle)
+    cosine, sine = math.cos(radians), math.sin(radians)
+    # The transform sign compensates for SIMIND's signed camera-angle convention.
+    cx, cy = (width - 1) / 2, (height - 1) / 2
+
+    def clip(poly, axis, bound, keep_greater):
+        if not poly:
+            return []
+        output = []
+        for first, second in zip(poly, poly[1:] + poly[:1]):
+            a, b = first[axis], second[axis]
+            inside_a = a >= bound if keep_greater else a <= bound
+            inside_b = b >= bound if keep_greater else b <= bound
+            if inside_a:
+                output.append(first)
+            if inside_a != inside_b:
+                fraction = (bound - a) / (b - a)
+                point = (
+                    first[0] + fraction * (second[0] - first[0]),
+                    first[1] + fraction * (second[1] - first[1]),
+                )
+                output.append(point)
+        return output
+
+    contributions = []
+    for sy in range(height):
+        for sx in range(width):
+            corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
+            poly = [
+                (
+                    cx + cosine * (sx + dx - cx) + sine * (sy + dy - cy),
+                    cy - sine * (sx + dx - cx) + cosine * (sy + dy - cy),
+                )
+                for dx, dy in corners
+            ]
+            min_x = max(0, math.floor(min(p[0] for p in poly) + 0.5))
+            max_x = min(width - 1, math.floor(max(p[0] for p in poly) + 0.5))
+            min_y = max(0, math.floor(min(p[1] for p in poly) + 0.5))
+            max_y = min(height - 1, math.floor(max(p[1] for p in poly) + 0.5))
+            for dy in range(min_y, max_y + 1):
+                for dx in range(min_x, max_x + 1):
+                    overlap = poly
+                    overlap = clip(overlap, 0, dx - 0.5, True)
+                    overlap = clip(overlap, 0, dx + 0.5, False)
+                    overlap = clip(overlap, 1, dy - 0.5, True)
+                    overlap = clip(overlap, 1, dy + 0.5, False)
+                    if len(overlap) >= 3:
+                        local = [(p[0] - dx, p[1] - dy) for p in overlap]
+                        area = (
+                            abs(
+                                sum(
+                                    p[0] * q[1] - q[0] * p[1]
+                                    for p, q in zip(local, local[1:] + local[:1])
+                                )
+                            )
+                            / 2
+                        )
+                        if area > 1e-14:
+                            contributions.append(
+                                (sy * width + sx, dy * width + dx, area)
+                            )
+    source_indices, destination_indices, weights = map(np.asarray, zip(*contributions))
+    coverage = np.bincount(source_indices, weights=weights, minlength=height * width)
+    return source_indices, destination_indices, weights, coverage
+
+
+def _rotate_map_forward(array: np.ndarray, angle: float) -> np.ndarray:
+    """Rotate voxel squares using their exact area overlap with output pixels."""
+    depth, height, width = array.shape
+    source_indices, destination_indices, weights, coverage = _rotation_area_operator(
+        height, width, angle
+    )
+    plane = array.reshape(depth, height * width).astype(float)
+    rotated = np.zeros_like(plane)
+    # Chunk the sparse multiply to bound temporary memory for large volumes.
+    for start in range(0, len(weights), 4096):
+        end = start + 4096
+        np.add.at(
+            rotated,
+            (slice(None), destination_indices[start:end]),
+            plane[:, source_indices[start:end]] * weights[start:end],
+        )
+    # The overlap areas form a convex partition; guard only its floating point
+    # roundoff so the returned map respects the per-plane input bounds.
+    np.minimum(rotated, plane.max(axis=1)[:, None], out=rotated)
+    result = rotated.reshape(array.shape)
+    return result, coverage.reshape(height, width)
+
 
 # The Interfile connector can only read the projection outputs of these
 # routines; LIST_MODE and FORCED_COLLIMATION write formats it cannot consume.
@@ -1217,7 +1311,7 @@ class SimindPythonConnector(BaseConnector):
         ``1`` until ``quantization_scale == 1.0``.
 
         rotate_views=True runs a voxel phantom one view at a time, rotating the
-        maps (needs SciPy) so that each view is at SIMIND's 0 degrees, where
+        maps so that each view is at SIMIND's 0 degrees, where
         strongly oblique photons are attenuated correctly. Seeds are RR (default
         1) plus the view number; .res and .spe files describe the last view.
         """
@@ -1442,8 +1536,6 @@ class SimindPythonConnector(BaseConnector):
                 "with default orientation and no map shifts, MPI, orbit file or "
                 "geometry switches"
             )
-        from scipy.ndimage import rotate
-
         n_views = int(self.config.get_value(29))
         extent = float(self.config.get_value(30))
         start = float(self.config.get_value(41))
@@ -1470,13 +1562,57 @@ class SimindPythonConnector(BaseConnector):
             for view in range(n_views):
                 angle = (start + view * extent / n_views) % 360
                 for path, array in zip(paths, maps):
-                    turned = rotate(array.astype(float), angle, (1, 2), False, order=1)
-                    turned = turned.clip(0, MAX_SOURCE)
+                    turned, coverage = _rotate_map_forward(array, angle)
                     if path is paths[0]:
-                        # Carry rounding errors over so that every view has the
-                        # same number of histories.
-                        total = np.cumsum(turned) * (array.sum() / turned.sum())
-                        turned = np.diff(np.round(total), prepend=0)
+                        # Largest-remainder quantization preserves the exact
+                        # integer history total without changing the activity
+                        # distribution through a global renormalization.
+                        if not np.isfinite(turned).all():
+                            raise ValueError(
+                                f"rotate_views produced non-finite source weights at "
+                                f"view {view} (angle {angle:g} degrees)"
+                            )
+                        if not math.isclose(
+                            float(turned.sum()),
+                            float(array.sum()),
+                            rel_tol=1e-10,
+                            abs_tol=1e-8,
+                        ):
+                            raise ValueError(
+                                f"rotate_views lost source-map weight at view {view} "
+                                f"(angle {angle:g} degrees); pad the source map"
+                            )
+                        fractions = turned - np.floor(turned)
+                        turned = np.floor(turned)
+                        remainder = int(array.sum()) - int(turned.sum())
+                        if remainder < 0 or remainder > fractions.size:
+                            raise ValueError(
+                                "rotate_views could not quantize source map"
+                            )
+                        if remainder:
+                            order = np.argsort(fractions.ravel(), kind="stable")
+                            turned.ravel()[order[-remainder:]] += 1
+                        if turned.max(initial=0) > MAX_SOURCE:
+                            raise ValueError(
+                                "rotate_views source map exceeds SIMIND's per-voxel "
+                                "source limit after rotation; reduce quantization scale"
+                            )
+                    else:
+                        significant = array > 100
+                        lost_density = float(
+                            (array * (1 - coverage[None, :, :]) * significant).sum()
+                        )
+                        expected_density = float((array * significant).sum())
+                        if lost_density > max(1e-8, expected_density * 1e-6):
+                            raise ValueError(
+                                f"rotate_views lost significant attenuator density at "
+                                f"view {view} (angle {angle:g} degrees); pad the map"
+                            )
+                        turned = np.rint(turned)
+                        if turned.max(initial=0) > np.iinfo(np.uint16).max:
+                            raise ValueError(
+                                "rotate_views density exceeds uint16 range"
+                            )
                     np.round(turned).astype(np.uint16).tofile(path)
                 if radii is not None:
                     self._acquisition_radii_cm = [radii[view]]
@@ -1832,6 +1968,11 @@ class SimindPythonConnector(BaseConnector):
                 ) from exc
 
             key = self._extract_output_key(header_path)
+            if key in outputs:
+                raise SimulationError(
+                    f"Multiple SIMIND output headers map to output key {key!r}: "
+                    f"{outputs[key].header_path} and {header_path}"
+                )
             outputs[key] = ProjectionResult(
                 projection=interfile.array,
                 header_path=interfile.header_path,

@@ -16,13 +16,9 @@ prior strength, so the SVRG snapshot gradient still sums to the full prior.
 every 12 iterations. ``CorrectionCallback`` refreshes the scatter estimate
 every three epochs and then the stored gradients.
 
-The recorded demonstration settings are beta 0.20 and 24 epochs. The original
-beta/epoch pilot used its own fixed estimate, image, updater and output
-directory, and did not modify the final run's data, model, prior constants or
-SVRG sampler. Removing it therefore cannot change the final-run state; it only
-removes extra estimates and reconstructions. A step size of 0.1 is used: a 0.5
-step made edge voxels grow without bound with this prior and refreshed scatter,
-so the comparison also changes algorithm and step size, not only the prior.
+The demonstration uses beta 0.20, 24 epochs and step size 0.1. The OSEM and
+RDP+SVRG runs both use refreshed scatter; the comparison changes the optimizer,
+prior and step size as well as the reconstruction method.
 """
 
 import os

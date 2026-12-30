@@ -1,7 +1,7 @@
-Monte Carlo Scatter and Normalisation
-------------------------------------
+Monte Carlo scatter
+-------------------
 
-Examples demonstrating Monte Carlo scatter simulation, scatter normalisation scaling factors, and residual scatter correction methods.
+Examples for scatter estimation, normalisation, and residual correction.
 
 - ``plot_11_mc_scatter_osem.py``: OSEM reconstruction incorporating Monte Carlo scatter estimation.
 - ``plot_12_scatter_normalisation.py``: Calculation and application of scatter normalisation factors.
@@ -10,8 +10,9 @@ Examples demonstrating Monte Carlo scatter simulation, scatter normalisation sca
 Prerequisites
 -------------
 
-Requires core SIMIND binary and connector dependencies:
+Requires SIMIND, SIRF, ``phantomgen``, NumPy and Matplotlib. Install the
+example dependencies and see the installation guide for SIMIND and SIRF:
 
 .. code-block:: bash
 
-   pip install "simind-python-connector"
+   pip install "simind-python-connector[examples]"

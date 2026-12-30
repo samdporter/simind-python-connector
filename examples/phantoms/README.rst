@@ -1,15 +1,16 @@
-Phantom Library and Reconstruction
-------------------------------------
+Phantom library
+---------------
 
-Examples demonstrating the creation and simulation of analytical and voxelised phantom geometries using the built-in phantom library.
+Build and inspect analytic and voxelised phantoms with the built-in library.
 
-- ``plot_09_phantom_library.py``: Generation and SIMIND projection of standard phantom geometries (e.g., NEMA, Jaszczak).
+- ``plot_09_phantom_library.py``: Build and plot Jaszczak and NEMA/IEC phantoms (no SIMIND run).
 
 Prerequisites
 -------------
 
-Requires core SIMIND binary and connector dependencies:
+Requires the connector and Matplotlib. The NEMA/IEC phantom also needs
+``phantomgen``; no SIMIND executable is needed by this example.
 
 .. code-block:: bash
 
-   pip install "simind-python-connector"
+   pip install "simind-python-connector[examples]"

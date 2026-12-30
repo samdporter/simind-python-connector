@@ -25,6 +25,15 @@ def _make_dicom(
     with_time: bool = True,
     with_energy_windows: bool = True,
     start_angle: float = 180,
+    detectors: int | None = None,
+    frames_in_rotation: int | None = None,
+    rotations: int | None = None,
+    acquisition_duration: float | None = None,
+    rotation_specs: list[tuple[int, int]] | None = None,
+    angular_view_vector: list[int] | None = None,
+    rotation_vector: list[int] | None = None,
+    energy_window_vector: list[int] | None = None,
+    energy_window_count: int = 1,
 ) -> Path:
     """Write a minimal NM DICOM file exercising the builder's parsing."""
     file_meta = FileMetaDataset()
@@ -50,18 +59,48 @@ def _make_dicom(
 
     pixel = np.arange(frames * rows * cols, dtype=np.uint16).reshape(frames, rows, cols)
     ds.PixelData = pixel.tobytes()
+    if detectors is not None:
+        ds.NumberOfDetectors = detectors
+    if frames_in_rotation is not None:
+        ds.NumberOfFramesInRotation = frames_in_rotation
+    if rotations is not None:
+        ds.NumberOfRotations = rotations
+    if acquisition_duration is not None:
+        ds.AcquisitionDuration = acquisition_duration
+    if angular_view_vector is not None:
+        ds.AngularViewVector = angular_view_vector
+    if rotation_vector is not None:
+        ds.RotationVector = rotation_vector
+    if energy_window_vector is not None:
+        ds.EnergyWindowVector = energy_window_vector
+    if energy_window_count > 1:
+        ds.NumberOfEnergyWindows = energy_window_count
 
     if with_rotation:
         rot = Dataset()
         rot.StartAngle = start_angle
         rot.ScanArc = 360
         rot.RotationDirection = "CW"
-        if with_time:
+        if rotation_specs is not None:
+            rot.NumberOfFramesInRotation = rotation_specs[0][0]
+            rot.ActualFrameDuration = rotation_specs[0][1]
+        elif with_time:
             from pydicom.dataelem import DataElement
 
             # ActualFrameDuration (0018,1242), in ms
             rot[(0x0018, 0x1242)] = DataElement((0x0018, 0x1242), "IS", 500)
-        ds.RotationInformationSequence = [rot]
+        rotations_sequence = [rot]
+        if rotation_specs is not None:
+            rotations_sequence = []
+            for frames_in_rotation, frame_duration_ms in rotation_specs:
+                item = Dataset()
+                item.StartAngle = start_angle
+                item.ScanArc = 360
+                item.RotationDirection = "CW"
+                item.NumberOfFramesInRotation = frames_in_rotation
+                item.ActualFrameDuration = frame_duration_ms
+                rotations_sequence.append(item)
+        ds.RotationInformationSequence = rotations_sequence
 
     if with_energy_windows:
         window_range = Dataset()
@@ -69,7 +108,15 @@ def _make_dicom(
         window_range.EnergyWindowUpperLimit = 154.0
         window_item = Dataset()
         window_item.EnergyWindowRangeSequence = [window_range]
-        ds.EnergyWindowInformationSequence = [window_item]
+        windows = [window_item]
+        for _ in range(energy_window_count - 1):
+            other_range = Dataset()
+            other_range.EnergyWindowLowerLimit = 154.0
+            other_range.EnergyWindowUpperLimit = 180.0
+            other_item = Dataset()
+            other_item.EnergyWindowRangeSequence = [other_range]
+            windows.append(other_item)
+        ds.EnergyWindowInformationSequence = windows
 
     ds.save_as(path, write_like_original=False)
     return path
@@ -113,13 +160,20 @@ def test_multiframe_pixels_keep_frame_row_column_order(tmp_path: Path):
                 assert builder.pixel_array[0, row, frame, col] == pixel[frame, row, col]
 
 
-def test_start_angle_is_rounded_to_whole_degrees(tmp_path: Path):
-    dicom_path = _make_dicom(tmp_path / "angle.dcm", frames=4, start_angle=359.999997)
+def test_start_angle_preserves_fractional_degrees(tmp_path: Path):
+    dicom_path = _make_dicom(tmp_path / "angle.dcm", frames=4, start_angle=22.5)
 
     builder = _new_builder()
     builder.update_header_from_dicom(str(dicom_path))
 
-    assert builder.header["start angle"] == "360"
+    assert float(builder.header["start angle"]) == 22.5
+
+
+def test_fractional_acquisition_duration_is_preserved(tmp_path: Path):
+    dicom_path = _make_dicom(tmp_path / "duration.dcm", frames=3)
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+    assert float(builder.header["!image duration (sec)[1]"]) == 1.5
 
 
 def test_single_frame_pixels_match_explicit_one_frame_multiframe(tmp_path: Path):
@@ -144,6 +198,178 @@ def test_multiframe_dicom_sets_projection_count(tmp_path: Path):
     # 500 ms per projection * 6 projections
     assert builder.header["number of time frames"] == "1"
     assert builder.header["!image duration (sec)[1]"] == "3"
+
+
+def test_nested_rotation_counts_define_elapsed_duration_with_multiple_detectors(
+    tmp_path: Path,
+):
+    dicom_path = _make_dicom(
+        tmp_path / "two_heads.dcm",
+        frames=12,
+        detectors=2,
+        rotation_specs=[(6, 500), (6, 500)],
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    # Each RotationInformationSequence item explicitly specifies six angular
+    # frames at 0.5 s, independent of the two detector frames stored per view.
+    assert builder.header["!image duration (sec)[1]"] == "6"
+
+
+def test_varying_nested_rotation_durations_sum_without_uniform_projection_time(
+    tmp_path: Path,
+):
+    dicom_path = _make_dicom(
+        tmp_path / "varying_rotations.dcm",
+        frames=6,
+        rotation_specs=[(4, 500), (2, 1000)],
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert builder.header["!image duration (sec)[1]"] == "4"
+    assert "!time per projection (sec)[1]" not in builder.header
+
+
+def test_explicit_acquisition_duration_overrides_frame_estimate(tmp_path: Path):
+    dicom_path = _make_dicom(
+        tmp_path / "explicit_duration.dcm", frames=4, acquisition_duration=2.25
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert builder.header["!image duration (sec)[1]"] == "2.25"
+
+
+def test_energy_window_frames_retain_shared_exposure_positions(tmp_path: Path):
+    dicom_path = _make_dicom(
+        tmp_path / "parallel_windows.dcm",
+        frames=8,
+        with_time=False,
+        energy_window_count=2,
+        energy_window_vector=[1, 2, 1, 2, 1, 2, 1, 2],
+        angular_view_vector=[1, 1, 2, 2, 3, 3, 4, 4],
+        acquisition_duration=2,
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert builder.header["!image duration (sec)[1]"] == "2"
+    assert builder.dicom_exposure_positions == [
+        (1, 1),
+        (1, 1),
+        (1, 2),
+        (1, 2),
+        (1, 3),
+        (1, 3),
+        (1, 4),
+        (1, 4),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rotations", "rotation_specs"),
+    [(2, None), (1, [(4, 500), (4, 500)])],
+)
+def test_missing_rotation_vector_does_not_assume_single_rotation(
+    tmp_path: Path, rotations, rotation_specs
+):
+    dicom_path = _make_dicom(
+        tmp_path / "multiple_rotations_no_vector.dcm",
+        frames=8,
+        rotations=rotations,
+        rotation_specs=rotation_specs,
+        with_time=False,
+        energy_window_count=2,
+        energy_window_vector=[1, 2] * 4,
+        angular_view_vector=[1, 1, 2, 2, 3, 3, 4, 4],
+        acquisition_duration=2,
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert builder.dicom_exposure_positions is None
+    assert builder.header["!image duration (sec)[1]"] == "2"
+
+
+def test_multidetector_frame_count_alone_does_not_guess_elapsed_duration(
+    tmp_path: Path,
+):
+    dicom_path = _make_dicom(
+        tmp_path / "two_heads_ambiguous.dcm", frames=12, detectors=2
+    )
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert "!image duration (sec)[1]" not in builder.header
+    assert builder.header["!time per projection (sec)[1]"] == "0.5"
+
+
+def test_reusing_builder_does_not_keep_previous_dicom_duration(tmp_path: Path):
+    builder = _new_builder()
+    timed = _make_dicom(tmp_path / "timed.dcm", frames=4)
+    builder.update_header_from_dicom(str(timed))
+    assert builder.header["!image duration (sec)[1]"] == "2"
+
+    ambiguous = _make_dicom(tmp_path / "ambiguous.dcm", frames=12, detectors=2)
+    builder.update_header_from_dicom(str(ambiguous))
+
+    assert "!image duration (sec)[1]" not in builder.header
+    assert "number of time frames" not in builder.header
+    assert builder.header["!time per projection (sec)[1]"] == "0.5"
+
+
+def test_reusing_builder_resets_missing_dicom_geometry_and_windows(tmp_path: Path):
+    builder = _new_builder()
+    builder.update_header({"start angle": "33", "Radius": "280"})
+    first = _make_dicom(
+        tmp_path / "geometry.dcm",
+        frames=4,
+        start_angle=22.5,
+        energy_window_count=2,
+    )
+    builder.update_header_from_dicom(str(first))
+    assert float(builder.header["start angle"]) == 22.5
+    assert builder.header["!number of energy windows"] == "2"
+
+    second = _make_dicom(
+        tmp_path / "no_geometry.dcm",
+        frames=2,
+        with_rotation=False,
+        with_energy_windows=False,
+    )
+    builder.update_header_from_dicom(str(second))
+
+    assert builder.header["start angle"] == "33"
+    assert builder.header["Radius"] == "280"
+    assert builder.header["!direction of rotation"] == "CW"
+    assert "orbit" not in builder.header
+    assert "!number of energy windows" not in builder.header
+    assert "energy window lower level[1]" not in builder.header
+    assert builder.energy_windows == []
+
+
+@pytest.mark.parametrize("bad_value", ["NaN", "Infinity"])
+def test_non_finite_nested_rotation_timing_is_omitted(
+    tmp_path: Path, monkeypatch, bad_value: str
+):
+    dicom_path = _make_dicom(tmp_path / "bad_timing.dcm", frames=4)
+    dataset = pydicom.dcmread(dicom_path)
+    rotation = dataset.RotationInformationSequence[0]
+    # Bypass IS's constructor validation to exercise defensive parsing of a
+    # malformed value returned by a DICOM reader.
+    rotation[(0x0018, 0x1242)]._value = bad_value
+    monkeypatch.setattr(
+        "simind_python_connector.builders.acquisition_builder.pydicom.dcmread",
+        lambda _path: dataset,
+    )
+
+    builder = _new_builder()
+    builder.update_header_from_dicom(str(dicom_path))
+
+    assert "!image duration (sec)[1]" not in builder.header
+    assert "!time per projection (sec)[1]" not in builder.header
 
 
 def test_missing_time_per_projection_preserves_other_metadata(tmp_path: Path):

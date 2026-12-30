@@ -1,7 +1,11 @@
 .. _api:
 
-API Documentation
-=================
+API reference
+=============
+
+The reference includes public module members, including fields without
+docstrings. Backend-specific classes require their corresponding optional
+dependency; see :doc:`backends`.
 
 Top-Level Package
 -----------------

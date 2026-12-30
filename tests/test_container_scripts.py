@@ -390,3 +390,31 @@ def test_configured_container_example_paths_exist():
     assert paths
     missing = sorted(path for path in paths if not (ROOT / path).is_file())
     assert not missing, missing
+
+
+def test_container_base_images_are_digest_pinned_and_overridable():
+    """All container defaults are immutable while retaining build args."""
+    expected = {
+        "python": (
+            "python:3.12-slim@sha256:"
+            "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
+        ),
+        "sirf": (
+            "synerbi/sirf@sha256:"
+            "ae78960d936cd4346423b3e751aee55b72c3801e04d849d7582f2089160bb3fd"
+        ),
+        "stir": (
+            "synerbi/sirf@sha256:"
+            "ae78960d936cd4346423b3e751aee55b72c3801e04d849d7582f2089160bb3fd"
+        ),
+        "pytomography": (
+            "synerbi/sirf@sha256:"
+            "ae78960d936cd4346423b3e751aee55b72c3801e04d849d7582f2089160bb3fd"
+        ),
+    }
+    for service, image in expected.items():
+        dockerfile = (ROOT / "docker" / service / "Dockerfile").read_text()
+        assert re.search(
+            rf"^ARG [A-Z_]+_BASE_IMAGE={re.escape(image)}$", dockerfile, re.M
+        )
+        assert re.search(r"^FROM \$\{[A-Z_]+_BASE_IMAGE\}$", dockerfile, re.M)
