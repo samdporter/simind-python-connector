@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   realization (seed 42): separate monoenergetic, unit-yield parent runs are
   summed before Poisson sampling, and no collimator resolution model is used.
   They are not quantitative validation or a performance benchmark.
+- Reject duplicate output keys, invalid multi-component activity maps, and
+  mismatched projection shapes. Require positive effective activity per
+  component and an even, positive number of opposite transport directions.
+- Preserve fractional DICOM start angles and durations. Infer elapsed time only
+  from supported rotation timing, and omit split durations when window coverage
+  cannot be established.
+- Pin Docker base images; reject significant density or source-weight loss
+  during voxel rotation.
+- Validate additive correction floors as finite values.
 
 ## [2.3.0] - 2026-12-24
 

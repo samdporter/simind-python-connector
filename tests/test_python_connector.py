@@ -77,6 +77,34 @@ def test_python_connector_requires_run_before_get_outputs(tmp_path: Path):
 
 
 @pytest.mark.unit
+def test_python_connector_rejects_duplicate_output_keys(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+    )
+    headers = [
+        tmp_path / "case01_all_interactions.hs",
+        tmp_path / "case01_component_1.hs",
+    ]
+    monkeypatch.setattr(
+        connector_mod,
+        "load_interfile_array",
+        lambda path: SimpleNamespace(
+            array=np.zeros((1, 2, 2)),
+            header_path=path,
+            data_path=path.with_suffix(".a00"),
+            metadata={},
+        ),
+    )
+
+    with pytest.raises(SimulationError, match="Multiple SIMIND output headers"):
+        connector._load_projection_outputs(headers)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "bad_prefix",
     [

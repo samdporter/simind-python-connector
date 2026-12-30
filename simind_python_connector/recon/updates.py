@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -57,8 +58,8 @@ class AdditiveUpdater:
     ) -> None:
         if not 0.0 < damping <= 1.0:
             raise ValueError(f"damping must be in (0, 1], got {damping}")
-        if not floor > 0.0:
-            raise ValueError(f"floor must be > 0, got {floor}")
+        if not math.isfinite(floor) or not floor > 0.0:
+            raise ValueError(f"floor must be > 0 and finite, got {floor}")
         self.correction = correction
         self.schedule = schedule
         self.damping = damping

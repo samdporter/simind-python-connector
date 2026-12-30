@@ -30,7 +30,6 @@ recursive-include docs *.rst *.rst.txt *.md *.py LICENSE
 include docs/example_pages.json
 recursive-include docs/_static/examples *
 include docs/_static/.gitkeep
-include docs/examples
 prune docs/_build
 prune docs/_generated
 
@@ -55,6 +54,7 @@ exclude CLAUDE.md
 exclude opencode.jsonc
 exclude simind_manual.pdf
 prune simind
+prune smc_dir
 prune docs/superpowers
 prune .superpowers
 prune output

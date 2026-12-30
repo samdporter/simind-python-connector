@@ -3,72 +3,49 @@
 SIMIND Workflow Tutorial
 ========================
 
-Progress from a standalone SIMIND simulation to known-activity phantoms,
-backend reconstruction, and Monte Carlo scatter correction.
+Use this path to go from a first SIMIND run to a calibrated reconstruction
+workflow. Script-based examples link to downloads and explain their outputs;
+the :doc:`example_pages/index` page lists all examples and inline recipes.
 
-Before starting, install the package (with ``[examples]`` for plotting) and
-configure your SIMIND environment as described in :doc:`installation`. Each
-example page includes a downloadable Python script you can run from any working
-directory (outputs default to ``output/`` or ``$SIMIND_EXAMPLES_OUTPUT``).
+Install the package with ``[examples]`` and configure SIMIND as described in
+:doc:`installation`. Gallery scripts write to ``output/`` by default; set
+``SIMIND_EXAMPLES_OUTPUT`` to change the location. Run scripts from the
+repository root with ``PYTHONPATH=.``; some use shared helpers from
+``examples/``.
 
 1. Basic Simulation
 -------------------
 
-Run a minimal voxel-phantom simulation and inspect the returned Interfile
-projections:
-
-- **Run:** :doc:`example_pages/basic_simulation` (single window, 4 views,
-  ``NN=8``) and :doc:`example_pages/multi_window` (multiple energy windows).
-- **Learn:** configuring ``SimindPythonConnector``, setting energy windows,
-  passing runtime switches (``FI``, ``CC``, ``NN``, ``RR``), and reading
-  ``ProjectionResult`` arrays.
-- **Guide:** :doc:`usage`.
+Start with :doc:`example_pages/basic_simulation`. It writes a small voxel
+phantom, runs four views, and returns a ``ProjectionResult`` whose array is
+shaped ``(view, axial, bin)``. Then see :doc:`usage` for windows, switches, and
+output components.
 
 2. Phantoms, Configuration, and Normalisation
 ---------------------------------------------
 
-Move from toy arrays to analytic/library phantoms, custom scanner configs,
-and quantitative scaling:
-
-- **Run:** :doc:`example_pages/phantom_library` (install ``phantomgen`` for the
-  NEMA/IEC phantom), :doc:`example_pages/custom_configuration`,
-  :doc:`example_pages/density_conversion`, and
-  :doc:`example_pages/scattwin_vs_penetrate`.
-- **Learn:** building ``AnalyticPhantom``, ``LibraryPhantom``, and
-  ``VoxelPhantom`` objects; converting attenuation/HU maps to SIMIND densities;
-  and distinguishing history budgets (``quantization_scale``, ``NN``) from
-  count scaling (``set_activity`` / Index 25 or reference normalisation).
-- **Guides:** :doc:`phantoms`, :doc:`normalisation`, and
-  :doc:`simind_validation`.
+Use :doc:`example_pages/phantom_library` to compare analytic, built-in, and
+NEMA/IEC voxel phantoms. The returned projections share the configured scanner
+geometry; :doc:`phantoms` explains image axes and units. Source quantisation
+controls how finely voxel weights are represented; ``NN`` controls simulated
+histories. Activity and reference scaling control output counts; see
+:doc:`normalisation`. V9 users should also read :doc:`simind_validation`.
 
 3. Reconstruction Backends and DICOM Geometry
 ---------------------------------------------
 
-Pass SIMIND projections directly into your reconstruction framework or match a
-measured DICOM acquisition:
-
-- **Run:** :doc:`example_pages/stir_osem`, :doc:`example_pages/sirf_osem`,
-  :doc:`example_pages/pytomography_osem`, and :doc:`example_pages/dicom_recipe`.
-- **Learn:** using ``StirSimindAdaptor``, ``SirfSimindAdaptor``, and
-  ``PyTomographySimindAdaptor``; handling axis and start-angle differences; and
-  aligning simulated geometry with a DICOM template.
-- **Guides:** :doc:`backends`, :doc:`geometry`, and :doc:`usage`.
+Choose :doc:`example_pages/sirf_osem` for a native SIRF workflow, or
+:doc:`example_pages/dicom_recipe` to load DICOM projections without SIMIND.
+Adaptors return native backend objects; :doc:`backends` and :doc:`geometry`
+explain their array layouts, angles, and template matching.
 
 4. Monte Carlo Scatter Correction and CIL
 -----------------------------------------
 
-Use SIMIND inside iterative reconstruction as a periodic additive scatter or
-residual estimator (requires SIRF and ``phantomgen``, plus CIL for the CIL
-examples):
-
-- **Run:** :doc:`example_pages/mc_scatter_osem`,
-  :doc:`example_pages/scatter_normalisation`,
-  :doc:`example_pages/residual_correction`, :doc:`example_pages/cil_scatter`,
-  and :doc:`example_pages/cil_rdp_svrg`.
-- **Learn:** damped additive updates, reference/measured scatter scaling, and
-  refreshing stochastic gradients in SVRG/SAGA.
-- **Guides:** :doc:`reconstruction` and :doc:`example_pages/index` (includes
-  notes on the shared cached NEMA simulation).
+The :doc:`example_pages/mc_scatter_osem` workflow periodically updates an
+additive SIMIND scatter estimate during OSEM. It requires SIRF and
+``phantomgen``; CIL is needed for CIL workflows. Read :doc:`reconstruction` for
+update schedules, damping, and residual correction.
 
 Real Y-90 Data (Optional)
 -------------------------

@@ -45,8 +45,9 @@ DICOM-to-PyTomography frame and display mapping
 
 ``pytomography.io.SPECT.dicom.get_projections`` returns ``(theta, r, z)``
 with views sorted by PyTomography's detector angle ``(gantry angle + 180) mod 360``
-and ``z`` running from the bottom DICOM row upward. For a 360° scan of ``N``
-views, PyTomography view ``k`` corresponds to DICOM frame ``(k + N/2) mod N``.
+and ``z`` running from the bottom DICOM row upward. For a regular, single 360°
+rotation with an even number ``N`` of views, PyTomography view ``k`` corresponds
+to DICOM frame ``(k + N/2) mod N``.
 By contrast, STIR/SIRF projections built via
 ``STIRSPECTAcquisitionDataBuilder.update_header_from_dicom`` preserve DICOM
 frame, row, and column order (``arr[0, row, frame, col]``).
@@ -74,20 +75,21 @@ order—SIRF from ``voxel_sizes()``, STIR from 1-based ``get_grid_spacing()``
   SIMIND's y and z axes. Index 31 gives the density pixel size in cm. The
   source pixel size defaults to Index 31 and can be overridden with ``/PX``.
 
-  The connector translates between the array and SIMIND map conventions
-  before projection. It previously applied a one-pixel correction to each
-  map. On the tested build, this displaced the density map relative to the
-  source and gave different primary counts for physically mirrored setups.
-  The test used the 23 December 2026 Linux build and ran without STIR. It
-  does not establish a defect in SIMIND itself.
-
-  For v9, the connector adds source shifts of (+PX, −PX) cm to indices
-  17 and 18 and density shifts of (+Index31/2, −Index31/2) cm to indices
-  36 and 37. The v8 behaviour is unchanged. For configuration-defined
-  maps with default orientation, each component with an existing nonzero
-  shift is left unchanged. Set ``center_config_voxel_maps=False`` to preserve
-  explicit zero shifts too. When ``/PU`` is used, source shifts are in pixel
-  units and must be set by the caller. The connector leaves them unchanged.
+  The V9 centring offsets below are an empirical connector compatibility
+  workaround, not a prescription in the manual. The manual defines the
+  relevant input indices (pp. 13, 15–17). V9 offsets require the default map
+  orientation: ``DI=0``, density Index 32 = 0, and no ``OR`` override. For
+  connector-managed voxel maps, source shifts ``(+PX, -PX)`` cm are added to
+  Indices 17 and 18, and density shifts ``(+Index31/2, -Index31/2)`` cm to
+  Indices 36 and 37. Configuration-defined maps are centered only when the
+  corresponding component's shifts are zero (source Indices 16–18; density
+  Indices 36, 37, 39); ``center_config_voxel_maps=False`` disables this.
+  Default-orientation library maps are eligible too. Density offsets for
+  configuration-defined and library maps require Flag 11; connector-managed
+  voxel maps receive the offset regardless. V8 receives no V9 offsets, and
+  non-default orientation on connector-managed voxel maps warns that geometry
+  may not match. With ``/PU``, source shifts use pixel units and remain the
+  caller's responsibility.
 - **Voxel shape**: Slice thickness may differ from in-plane pixel size (set via
   ``TH`` and ``PX``), but in-plane pixels must be square because Index 31 and
   ``PX`` take a single value. Slices themselves can be non-square: columns
@@ -190,18 +192,6 @@ template before writing outputs under a copy of the template header:
    * - radius (or each per-view radius)
      - 0.5 mm
 
-SIMIND v8 vs v9
----------------
-
-SIMIND v9 corrected the voxel origin (v9 manual, p. 66). To keep the same
-physical coordinates as v8, the connector adjusts source positions (Indices
-17 and 18) and density positions (Indices 36 and 37) in the exported v9
-configuration. This requires the default orientation (``DI=0``, density
-Index 32 = 0, no ``OR`` switch); other v9 voxel-map orientations are rejected
-before launch for connector-managed voxel phantoms. Configuration-defined and
-library maps with non-default orientations retain their raw shifts. Analytic
-phantoms and v8 voxel maps are unaffected.
-
 Oblique photons away from 0 degrees
 -----------------------------------
 
@@ -214,11 +204,22 @@ unaffected. It matters with septal penetration and collimator scatter (Index
 for Lu-177.
 
 ``connector.run(rotate_views=True)`` avoids this by rotating the maps and
-running each view at SIMIND's 0 degrees. It needs SciPy and a phantom from
-``configure_voxel_phantom`` that lies inside the inscribed cylinder of the maps.
-It is an option of ``SimindPythonConnector`` only; the adaptors do not pass it
-on. MPI, orbit files and switches that move or replace the maps are not
-supported. Each view is one SIMIND start (about
-4 s extra), with seed ``RR`` (default 1) plus the view number; keep seeds below
-100, as large ones start slowly. An automatically contoured orbit follows the
-rotated maps, so its radii can differ slightly from an ordinary run.
+running each view at SIMIND's 0 degrees. It is available only on
+``SimindPythonConnector`` for a ``configure_voxel_phantom`` map. It requires
+default orientation (``DI=0``, density Index 32 = 0, no ``OR``), zero source
+shifts (Indices 16–18), zero density shifts (Indices 36, 37, 39), and a phantom
+inside the maps' inscribed cylinder. Runtime geometry overrides ``12``, ``29``,
+``30``, ``41``, ``PR``, ``DI``, ``FD``, ``FS``, ``OR`` and ``PU`` are rejected;
+so are MPI and a caller-supplied ``orbit_file``. Acquisition-derived radii and
+SIMIND's automatically contoured orbit are handled internally.
+
+Rotation redistributes each source voxel square by overlap area. Constant
+values are preserved only in fully covered pixels; uncovered pixels are zero,
+so the rotated map's range includes zero. Source integer weights are rounded
+with largest remainders to preserve the total; density is area-interpolated and
+then integer-rounded. Source weight and attenuator material above 100 mg/cm³
+that would be lost at the rectangular boundary are rejected; low-density air
+may be clipped. Pad the phantom within a larger map. Each view starts SIMIND
+once (about 4 s extra), with seed ``RR`` (default 1) plus the view number; keep
+seeds below 100, as larger seeds start slowly. An automatically contoured orbit
+can give radii slightly different from an ordinary run.

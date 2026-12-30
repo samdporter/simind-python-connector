@@ -136,9 +136,69 @@ def test_build_multi_energy_selects_frames_with_the_window_vector(
     header = (tmp_path / "multi_ew1.hs").read_text()
     assert "!number of projections := 2" in header
     assert "!number of energy windows := 1" in header
-    assert "!image duration (sec)[1] := 1" in header
+    assert "!image duration (sec)[1] := 1" not in header
     assert header.rstrip().endswith("!END OF INTERFILE :=")
     assert builder.header["!number of energy windows"] == "2"
+
+
+@pytest.mark.unit
+def test_build_multi_energy_keeps_full_duration_when_windows_cover_all_views(
+    tmp_path, fake_create_acquisition
+):
+    builder = STIRSPECTAcquisitionDataBuilder()
+    builder.header["!matrix size [1]"] = "1"
+    builder.header["!matrix size [2]"] = "1"
+    builder.header["!number of projections"] = "8"
+    builder.header["!image duration (sec)[1]"] = "2"
+    builder.energy_windows = [
+        {"lower": 110.0, "upper": 130.0},
+        {"lower": 130.0, "upper": 150.0},
+    ]
+    builder.energy_window_vector = [1, 2] * 4
+    builder.dicom_exposure_positions = [
+        (1, 1),
+        (1, 1),
+        (1, 2),
+        (1, 2),
+        (1, 3),
+        (1, 3),
+        (1, 4),
+        (1, 4),
+    ]
+    builder.pixel_array = np.arange(8, dtype=np.float32).reshape(1, 1, 8, 1)
+
+    builder.build_multi_energy(output_path_base=str(tmp_path / "simultaneous"))
+
+    for idx in (1, 2):
+        header = (tmp_path / f"simultaneous_ew{idx}.hs").read_text()
+        assert "!image duration (sec)[1] := 2" in header
+
+
+@pytest.mark.unit
+def test_build_multi_energy_ignores_short_exposure_vector_without_crashing(
+    tmp_path, fake_create_acquisition
+):
+    builder = STIRSPECTAcquisitionDataBuilder()
+    builder.header["!matrix size [1]"] = "1"
+    builder.header["!matrix size [2]"] = "1"
+    builder.header["!number of projections"] = "8"
+    builder.header["!image duration (sec)[1]"] = "2"
+    builder.energy_windows = [
+        {"lower": 110.0, "upper": 130.0},
+        {"lower": 130.0, "upper": 150.0},
+    ]
+    builder.energy_window_vector = [1, 2] * 4
+    builder.dicom_exposure_positions = [(1, 1), (1, 2)]
+    builder.pixel_array = np.arange(8, dtype=np.float32).reshape(1, 1, 8, 1)
+
+    outputs = builder.build_multi_energy(
+        output_path_base=str(tmp_path / "partial_positions")
+    )
+
+    assert len(outputs) == 2
+    for idx in (1, 2):
+        header = (tmp_path / f"partial_positions_ew{idx}.hs").read_text()
+        assert "!image duration (sec)[1]" not in header
 
 
 @pytest.mark.unit

@@ -78,26 +78,10 @@ def _is_traversable_only(value) -> bool:
 
 
 class SimulationConfig:
-    """
-    SimulationConfig Class with YAML import/export capabilities
+    """Read and edit SIMIND ``.smc`` and YAML configurations.
 
-    This class is designed to parse, manipulate, and save simulation configuration
-    files. It provides easy access
-    to configuration parameters, including index-based data, simulation flags,
-    text variables, and associated data files.
-    Now includes YAML export/import for better visualization and editing.
-
-    Attributes:
-        filepath (str): Path to the simulation configuration file.
-        index_dict (dict): Dictionary mapping indices to parameter names for basic
-            change data.
-        flag_dict (dict): Dictionary mapping indices to simulation flags.
-        data_file_dict (dict): Dictionary mapping indices to data file descriptions.
-        data (list): List of basic change data values.
-        flags (str): String representing simulation flags as 'T' (True) or 'F' (False).
-        text_variables (dict): Dictionary of text variables.
-        data_files (dict): Dictionary of associated data files.
-        comment (str): Comment section from the configuration file.
+    The object exposes indexed parameters, flags, text variables, and data-file
+    references, and can save the configuration in its supported formats.
     """
 
     def __init__(self, filepath):

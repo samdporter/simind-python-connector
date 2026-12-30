@@ -3,8 +3,8 @@ Examples Index
 
 Runnable tutorials for the SIMIND Python connector, organized by focus area.
 
-Directories
------------
+Browse by topic
+---------------
 
 - :doc:`getting_started <../auto_examples/getting_started/index>`: Basic simulations, multi-window acquisitions, custom configurations, and density conversions.
 - :doc:`backends <../auto_examples/backends/index>`: OSEM reconstructions using external frameworks (STIR, SIRF, PyTomography).
@@ -13,21 +13,23 @@ Directories
 - :doc:`cil <../auto_examples/cil/index>`: Advanced regularised reconstruction using the Core Imaging Library (CIL).
 - :doc:`real_data <../auto_examples/real_data/index>`: Processing and energy scaling with real clinical data.
 
-Running Examples
-----------------
+Run an example
+--------------
 
-Run any example directly as a standard Python script from the repository root:
+Run a script from the repository root:
 
 .. code-block:: bash
 
-   python examples/getting_started/plot_01_basic_simulation.py
+   PYTHONPATH=. python examples/getting_started/plot_01_basic_simulation.py
 
-Output files are written to the directory specified by the ``SIMIND_EXAMPLES_OUTPUT`` environment variable (defaults to a temporary directory if unset).
+Outputs go to ``output/`` by default. Set ``SIMIND_EXAMPLES_OUTPUT`` to use a
+different directory. SIMIND-based examples also require a SIMIND installation;
+see the installation guide.
 
 Prerequisites
 -------------
 
-Running examples requires the optional examples dependencies:
+Install the example dependencies with:
 
 .. code-block:: bash
 

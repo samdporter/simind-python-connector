@@ -3,10 +3,18 @@
 Introduction
 ============
 
-``simind-python-connector`` wraps SIMIND configuration, subprocess/MPI execution,
-and Interfile header conversion in Python. SIMIND is licensed and installed
-separately—this project is independent of SIMIND and Lund University (see
-:doc:`installation`).
+``simind-python-connector`` configures and runs SIMIND from Python, then reads
+its Interfile projections. Install SIMIND separately; see :doc:`installation`.
+
+.. important::
+
+   The licensed SIMIND executable and ``smc_dir`` are not bundled, installed
+   by ``pip``, or supplied by the Docker images (the package does include a
+   sample ``input.smc`` configuration and reference data). Obtain SIMIND from
+   the `official SIMIND downloads page
+   <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_,
+   install it under its license, then point this connector to that build's
+   executable and ``smc_dir``.
 
 Choosing an Entry Point
 -----------------------
@@ -46,9 +54,5 @@ Choosing an Entry Point
      - SIRF (``recon.osem``), CIL + SIRF (``recon.cil``), ``scipy``
      - Iterative reconstruction with periodic MC updates
 
-Next Steps
-----------
-
-- Set up SIMIND and optional extras in :doc:`installation`.
-- Learn the Python API and adaptor patterns in :doc:`usage`.
-- Check axis and start-angle conventions across packages in :doc:`geometry`.
+Choose an entry point above, then follow :doc:`installation` and :doc:`usage`.
+For axis and start-angle conventions, see :doc:`geometry`.

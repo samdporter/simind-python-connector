@@ -147,6 +147,8 @@ def test_maybe_update_follows_the_schedule():
         ({"damping": 1.5}, "damping must be in"),
         ({"floor": 0.0}, "floor must be > 0"),
         ({"floor": -1.0}, "floor must be > 0"),
+        ({"floor": float("inf")}, "floor must be > 0 and finite"),
+        ({"floor": float("nan")}, "floor must be > 0 and finite"),
     ],
 )
 def test_updater_validation(kwargs, message):

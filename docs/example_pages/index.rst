@@ -7,15 +7,26 @@ Install the plotting dependencies with:
 
    pip install "simind-python-connector[examples]"
 
-Examples that run SIMIND also require a separate SIMIND installation; see
-:doc:`/installation`. Download any runnable script from its page and execute it
-directly with ``python <script>.py``. Scripts write outputs under
-``$SIMIND_EXAMPLES_OUTPUT`` (defaulting to ``output/``).
+SIMIND examples also need a separate SIMIND installation; see
+:doc:`/installation`. Run scripts from the repository root, for example:
+
+.. code-block:: bash
+
+   PYTHONPATH=. python examples/getting_started/plot_01_basic_simulation.py
+
+Scripts write to ``output/`` by default; set ``SIMIND_EXAMPLES_OUTPUT`` to
+change the output directory. Download links are provided on each page. Scripts
+that import helpers from ``examples/`` and require the checkout are
+``plot_11_mc_scatter_osem.py``, ``plot_12_scatter_normalisation.py``,
+``plot_13_residual_correction.py``, ``plot_14_cil_scatter.py``,
+``plot_15_cil_rdp_svrg.py`` and ``plot_17_y90_effective_energy.py``.
 
 Figures come from recorded reference runs.
 
 Getting Started
 ---------------
+
+Start with a basic run, then explore configuration, energy windows and Y-90.
 
 .. toctree::
    :maxdepth: 1
@@ -29,6 +40,8 @@ Getting Started
 Phantoms & CT Conversion
 ------------------------
 
+Build sample phantoms or prepare CT attenuation maps.
+
 .. toctree::
    :maxdepth: 1
 
@@ -37,6 +50,8 @@ Phantoms & CT Conversion
 
 Reconstruction Backends
 -----------------------
+
+Compare OSEM integrations with STIR, SIRF and PyTomography, or load DICOM data.
 
 .. toctree::
    :maxdepth: 1
@@ -49,18 +64,15 @@ Reconstruction Backends
 MC Scatter & Residual Correction
 --------------------------------
 
-The five correction tutorials share a 60-view NEMA/IEC simulation with known
-activity, an 8:1 hot-to-background ratio, and three paired Poisson
-realisations. Generating the shared expectation takes roughly an hour with
-eight MPI processes; later tutorials reuse that output.
+Compare scatter scaling and correction methods on shared simulated data.
 
-Recovery is defined as the sphere-to-background mean ratio divided by the true
-ratio. Partial-volume effects at mask edges lower even the truth image's score
-in the recovery plots, and error bars represent Poisson variation rather than
-Monte Carlo uncertainty.
+These examples use a shared NEMA/IEC expectation and three Poisson
+realisations. See each page for runtime and method details. Recovery plots
+show the sphere-to-background mean ratio relative to the true ratio; error
+bars show variation across Poisson realisations.
 
-Install SIRF and ``phantomgen`` as described in :doc:`/installation` and
-:doc:`/phantoms`; the CIL tutorials also require CIL.
+The reconstruction examples require SIRF and ``phantomgen``; CIL pages also
+require CIL. See :doc:`/installation` and :doc:`/phantoms`.
 
 .. toctree::
    :maxdepth: 1

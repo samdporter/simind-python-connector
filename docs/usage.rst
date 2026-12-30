@@ -34,6 +34,11 @@ reconstruction-package dependency. Follow :doc:`installation` to match the binar
 Keep the ``RR`` seed small (below about 100): SIMIND run time grows with its
 value.
 
+V8 is the supported default. V9 is experimental; some builds have aborted or
+produced incorrect projections, including SCATTWIN. Validate your exact build
+and execution mode with an extended source before quantitative use; see
+:doc:`simind_validation`.
+
 ``configs.list()`` lists the bundled scanner presets (``Example.yaml``,
 ``AnyScan.yaml``, ``Discovery670.yaml``, ``MLD001_SCAN0.yaml``, and
 ``input.smc``); pass any of them to ``configs.get(name)``, or pass a path to
@@ -167,6 +172,16 @@ writes ``{output_prefix}_src.smi`` and ``{output_prefix}_dns.dmi``:
 - ``quantization_scale`` (on the constructor, in ``(0, 1]``) controls integer
   quantisation of ``source`` up to ``32767 * quantization_scale``. A non-zero
   source that rounds to all zeros raises ``ValueError``.
+
+V9 centring offsets and the default-orientation requirement apply to these
+connector-managed maps; see :doc:`geometry`. To avoid the oblique-photon
+azimuth issue described there, ``run(rotate_views=True)`` is available only on
+``SimindPythonConnector``. It rotates maps and starts SIMIND once per view; it
+requires the phantom to fit inside the maps' inscribed cylinder and does not
+support MPI, orbit files, or switches that move or replace the maps. Rotation
+interpolates density and quantizes source weights, so inspect geometry and
+count behavior for your case. See :doc:`geometry` for boundary and runtime
+details.
 
 Analytic, library, and typed voxel phantoms
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

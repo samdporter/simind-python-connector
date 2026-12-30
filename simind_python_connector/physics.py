@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import operator
 import os
 import shutil
 from dataclasses import dataclass, replace
@@ -61,6 +62,14 @@ class RadialRangeCDF:
 
 def _directions(count: int) -> np.ndarray:
     """Return evenly spread unit vectors in opposite pairs."""
+    if isinstance(count, (bool, np.bool_)):
+        raise ValueError("num_directions must be an even integer >= 2")
+    try:
+        count = operator.index(count)
+    except TypeError as exc:
+        raise ValueError("num_directions must be an even integer >= 2") from exc
+    if count < 2 or count % 2:
+        raise ValueError("num_directions must be an even integer >= 2")
     index = np.arange(count // 2)
     z = (index + 0.5) / len(index)
     phi = math.pi * (3 - math.sqrt(5)) * index
@@ -95,7 +104,8 @@ def move_emission(
     Distances in water are scaled by ``density`` (g/cm^3) along straight lines.
     The total rises in bone, which emits more photons than water, and falls where
     electrons leave the map or stop in air. Maps are ``(z, y, x)``. Time grows with
-    the number of active voxels: about a minute for 250,000.
+    the number of active voxels: about a minute for 250,000. ``num_directions``
+    must be even and at least two so each sampled direction has an opposite ray.
     """
     if np.shape(activity) != np.shape(density):
         raise ValueError("activity and density must have the same shape")
@@ -226,7 +236,8 @@ class EmissionComponent:
         spectrum: Name of a SIMIND isotope file (e.g. ``"fr221"``), a path to a
             ``.isd`` file, or an :class:`EmissionSpectrum`.
         activity_zyx: Its own activity map; None uses the map of the simulation.
-        activity_weight: Multiplies its activity, for example a branching ratio.
+        activity_weight: Non-negative multiplier for its activity, such as a
+            branching ratio.
         range_cdf: Emission distances; None emits at the decay.
     """
 
@@ -261,25 +272,99 @@ def run_multi_component(
     returns its projections. ``total_activity_mbq`` is the activity in
     ``activity_zyx``; maps of single components share its scale.
     """
+    if not components:
+        raise ValueError("components must contain at least one component")
     if len({component.name for component in components}) != len(components):
         raise ValueError("component names must be unique")
-    mbq = total_activity_mbq / np.sum(activity_zyx)
+    try:
+        baseline_activity = np.asarray(activity_zyx, dtype=float)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("activity_zyx must be a finite, non-negative 3D map") from exc
+    if (
+        baseline_activity.ndim != 3
+        or baseline_activity.size == 0
+        or not np.isfinite(baseline_activity).all()
+        or (baseline_activity < 0).any()
+    ):
+        raise ValueError("activity_zyx must be a finite, non-negative 3D map")
+    baseline_sum = float(baseline_activity.sum(dtype=np.float64))
+    if not math.isfinite(baseline_sum) or baseline_sum <= 0:
+        raise ValueError("activity_zyx must have a positive total activity")
+    try:
+        total_activity_mbq = float(total_activity_mbq)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("total_activity_mbq must be finite and > 0") from exc
+    if not math.isfinite(total_activity_mbq) or total_activity_mbq <= 0:
+        raise ValueError("total_activity_mbq must be finite and > 0")
     maps, outputs = {}, {}
     for component in components:
+        try:
+            activity_weight = float(component.activity_weight)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                f"activity_weight for component {component.name!r} must be finite "
+                "and non-negative"
+            ) from exc
+        if not math.isfinite(activity_weight) or activity_weight < 0:
+            raise ValueError(
+                f"activity_weight for component {component.name!r} must be finite "
+                "and non-negative"
+            )
         source = component.activity_zyx
-        source = activity_zyx if source is None else source
+        try:
+            source = (
+                baseline_activity if source is None else np.asarray(source, dtype=float)
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                f"activity map for component {component.name!r} must be a finite, "
+                "non-negative 3D map with the same shape as activity_zyx"
+            ) from exc
+        if (
+            source.ndim != 3
+            or source.shape != baseline_activity.shape
+            or not np.isfinite(source).all()
+            or (source < 0).any()
+        ):
+            raise ValueError(
+                f"activity map for component {component.name!r} must be a finite, "
+                "non-negative 3D map with the same shape as activity_zyx"
+            )
         if component.range_cdf is not None:
             source = move_emission(
                 source, density_g_cm3_zyx, voxel_size_mm, component.range_cdf
             )
         maps[component.name] = source
-        outputs[component.name] = simulate(
+        activity_fraction = float(np.sum(source, dtype=np.float64)) / baseline_sum
+        component_activity_mbq = (
+            total_activity_mbq * activity_weight * activity_fraction
+        )
+        if not math.isfinite(component_activity_mbq) or component_activity_mbq <= 0:
+            raise ValueError(
+                f"effective activity for component {component.name!r} must be "
+                "finite and > 0"
+            )
+        component_outputs = simulate(
             component.name,
             source,
             component.spectrum,
-            float(mbq * component.activity_weight * np.sum(source)),
+            component_activity_mbq,
         )
+        if not component_outputs:
+            raise ValueError(
+                f"simulation for component {component.name!r} returned no projections"
+            )
+        outputs[component.name] = component_outputs
     runs = list(outputs.values())
+    expected_keys = set(runs[0])
+    if any(set(run) != expected_keys for run in runs[1:]):
+        raise ValueError("all component simulations must return the same output keys")
+    for key in expected_keys:
+        shape = runs[0][key].projection.shape
+        if any(run[key].projection.shape != shape for run in runs[1:]):
+            raise ValueError(
+                f"all component projections for output {key!r} must have the same shape"
+            )
     total = {
         key: replace(
             first,
