@@ -125,6 +125,9 @@ Give each isotope a SIMIND isotope file and, if needed, its own activity map. He
     bi213_only = result.component_outputs["bi213"]["tot_w1"].projection
 
 Use ``activity_weight`` for branching ratios.
+``configure_simind_spectrum`` accepts a SIMIND isotope name, a path to a
+``.isd`` file, or an ``EmissionSpectrum`` (plus optional ``scatter_orders``);
+with ``PENETRATE`` it sets Indexes 20 and 21 for a single window.
 
 Other beta emitters
 ~~~~~~~~~~~~~~~~~~~

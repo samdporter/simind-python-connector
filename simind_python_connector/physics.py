@@ -5,6 +5,8 @@ from __future__ import annotations
 import itertools
 import math
 import operator
+import os
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
@@ -12,6 +14,7 @@ from typing import Any, Callable, Optional, Sequence, Union
 import numpy as np
 
 from simind_python_connector.connectors.python_connector import ProjectionResult
+from simind_python_connector.utils.simind_utils import validate_energy_windows
 
 
 _AIR_G_CM3 = 0.01
@@ -149,30 +152,79 @@ def move_emission(
     return emission
 
 
+def _resolve_spectrum_file(
+    spectrum: Union[EmissionSpectrum, str, Path],
+) -> tuple[str, Optional[Path]]:
+    """Return ``(FI_name, source_path_to_stage)``."""
+    if isinstance(spectrum, EmissionSpectrum):
+        name = (
+            spectrum.name[:-4]
+            if spectrum.name.lower().endswith(".isd")
+            else spectrum.name
+        )
+        return name, None
+    if (
+        isinstance(spectrum, Path)
+        or "/" in spectrum
+        or (os.sep != "/" and os.sep in spectrum)
+    ):
+        src = Path(spectrum).expanduser().resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Spectrum file not found: {src}")
+        return src.stem, src
+    if spectrum.lower().endswith(".isd"):
+        src = Path(spectrum)
+        if src.is_file():
+            return src.stem, src.resolve()
+        return spectrum[:-4], None
+    return spectrum, None
+
+
 def configure_simind_spectrum(
     connector: Any,
-    spectrum: Union[EmissionSpectrum, str],
+    spectrum: Union[EmissionSpectrum, str, Path],
     *,
     window_low_kev: Sequence[float],
     window_high_kev: Sequence[float],
+    scatter_orders: Optional[Sequence[int]] = None,
     collimator: Optional[str] = None,
 ) -> None:
-    """Set the photon spectrum, energy windows and collimator of a connector.
+    """Configure a SIMIND isotope/spectrum run, energy windows and collimator.
 
-    ``spectrum`` is the name of one of SIMIND's isotope files, such as
-    ``"fr221"``, or an :class:`EmissionSpectrum`.
+    ``spectrum`` may be a SIMIND isotope name (e.g. ``"fr221"``), a path to a
+    ``.isd`` file, or an :class:`EmissionSpectrum`.
     """
+    lows = list(window_low_kev)
+    highs = list(window_high_kev)
+    orders = [0] * len(lows) if scatter_orders is None else list(scatter_orders)
+    lows, highs, orders = validate_energy_windows(lows, highs, orders)
+
     core = getattr(connector, "python_connector", connector)
-    name = spectrum if isinstance(spectrum, str) else spectrum.name
-    connector.add_runtime_switch("FI", name)
-    if not isinstance(spectrum, str):
+    is_penetrate_fn = getattr(core, "_is_penetrate_routine", None)
+    is_penetrate = bool(is_penetrate_fn()) if callable(is_penetrate_fn) else False
+    if is_penetrate and len(lows) != 1:
+        raise ValueError("PENETRATE supports a single energy window")
+
+    name, src_path = _resolve_spectrum_file(spectrum)
+    if not name:
+        raise ValueError("spectrum name must not be empty")
+
+    if isinstance(spectrum, EmissionSpectrum):
         spectrum.write_isd(core.output_dir / f"{name}.isd")
+    elif src_path is not None:
+        dest = core.output_dir / f"{name}.isd"
+        if src_path != dest.resolve():
+            shutil.copyfile(src_path, dest)
+
+    connector.add_runtime_switch("FI", name)
     if collimator is not None:
         connector.add_runtime_switch("CC", collimator)
-    connector.add_config_value(1, -(window_low_kev[0] + window_high_kev[0]) / 2)
-    connector.set_energy_windows(
-        list(window_low_kev), list(window_high_kev), [0] * len(window_low_kev)
-    )
+    connector.add_config_value(1, -(lows[0] + highs[0]) / 2)
+    if is_penetrate:
+        connector.add_config_value(20, highs[0])
+        connector.add_config_value(21, lows[0])
+    else:
+        connector.set_energy_windows(lows, highs, orders)
 
 
 @dataclass(frozen=True)
@@ -181,8 +233,8 @@ class EmissionComponent:
 
     Args:
         name: Unique name, also the key of its projections.
-        spectrum: Name of a SIMIND isotope file, such as ``"fr221"``, or an
-            :class:`EmissionSpectrum`.
+        spectrum: Name of a SIMIND isotope file (e.g. ``"fr221"``), a path to a
+            ``.isd`` file, or an :class:`EmissionSpectrum`.
         activity_zyx: Its own activity map; None uses the map of the simulation.
         activity_weight: Non-negative multiplier for its activity, such as a
             branching ratio.
@@ -190,7 +242,7 @@ class EmissionComponent:
     """
 
     name: str
-    spectrum: Union[EmissionSpectrum, str]
+    spectrum: Union[EmissionSpectrum, str, Path]
     activity_zyx: Optional[np.ndarray] = None
     activity_weight: float = 1.0
     range_cdf: Optional[RadialRangeCDF] = None

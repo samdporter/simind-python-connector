@@ -157,8 +157,12 @@ class _NativeSimindAdaptor(BaseConnector):
         self._time_per_projection_s = time_per_projection_s
         self._outputs = None
 
-    def get_ground_truth(self, image_template: Any) -> tuple[Any, Any]:
-        """Return (activity, mu) native images; mu in cm^-1 at abs(Index 1).
+    def get_ground_truth(
+        self, image_template: Any, *, energy_kev: Optional[float] = None
+    ) -> tuple[Any, Any]:
+        """Return (activity, mu) native images.
+
+        ``mu`` is in cm^-1 at ``energy_kev`` (default ``abs(Index 1)``).
 
         VoxelPhantom and AnalyticPhantom give images on image_template's grid.
         A LibraryPhantom gives (None, mu) on SIMIND's own density grid, after
@@ -168,7 +172,11 @@ class _NativeSimindAdaptor(BaseConnector):
             raise RuntimeError(
                 "get_ground_truth needs a phantom set with set_phantom()"
             )
-        energy = abs(float(self.get_config().get_value("photon_energy")))
+        energy = (
+            abs(float(self.get_config().get_value("photon_energy")))
+            if energy_kev is None
+            else energy_kev
+        )
         mu_water = float(get_attenuation_coefficient("water", energy))
 
         if isinstance(self._phantom, LibraryPhantom):
