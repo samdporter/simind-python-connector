@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Let `physics.configure_simind_spectrum` accept isotope names, external
   `.isd` files, and `EmissionSpectrum` values; select a ground-truth
   attenuation energy explicitly when Index 1 is a placeholder.
+- Y-90 emission maps use full-spectrum external and internal bremsstrahlung
+  weights, so detector window selection no longer changes the source map.
 
 ## [2.3.0] - 2026-12-24
 
