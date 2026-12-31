@@ -5,6 +5,8 @@ Use ``SimindPythonConnector`` to run SIMIND directly from Python with NumPy
 arrays. Use an adaptor when you want native STIR, SIRF, or PyTomography inputs
 and outputs.
 
+See :doc:`adaptors` for short backend-specific code examples.
+
 Dependency Matrix
 -----------------
 

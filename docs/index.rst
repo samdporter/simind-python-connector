@@ -34,6 +34,7 @@ then see :doc:`usage` for the core API and adaptor workflows.
    normalisation
    phantoms
    backends
+   adaptors
    reconstruction
 
 .. toctree::
