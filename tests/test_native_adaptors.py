@@ -299,6 +299,24 @@ def test_adaptor_clears_cached_outputs_on_failed_rerun(
 
 
 @pytest.mark.parametrize("cls, patch, image_cls", _CASES)
+def test_adaptor_passes_rotate_views_on(cls, patch, image_cls, tmp_path, monkeypatch):
+    patch(monkeypatch)
+    adaptor = _make_adaptor(
+        cls, tmp_path, mu_map_type="density", mu_map_energy_kev=None
+    )
+    adaptor.set_source(image_cls(np.ones((2, 4, 4)), (4.0, 4.0, 4.0)))
+    adaptor.set_mu_map(image_cls(np.ones((2, 4, 4)), (4.0, 4.0, 4.0)))
+    seen = []
+    adaptor.python_connector.run = lambda **kwargs: seen.append(kwargs) or {}
+
+    adaptor.run()
+    adaptor.run(rotate_views=True)
+
+    assert "rotate_views" not in seen[0]
+    assert seen[1]["rotate_views"] is True
+
+
+@pytest.mark.parametrize("cls, patch, image_cls", _CASES)
 def test_adaptor_rejects_invalid_photon_multiplier(
     cls, patch, image_cls, tmp_path, monkeypatch
 ):

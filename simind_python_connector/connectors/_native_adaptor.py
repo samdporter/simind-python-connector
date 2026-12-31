@@ -293,6 +293,7 @@ class _NativeSimindAdaptor(BaseConnector):
         runtime_operator: Optional[RuntimeOperator] = None,
         *,
         timeout: Optional[float] = None,
+        rotate_views: bool = False,
     ) -> dict[str, Any]:
         # Drop cached outputs before validation so a failed rerun can never
         # expose results from a previous successful run.
@@ -335,8 +336,9 @@ class _NativeSimindAdaptor(BaseConnector):
             config.get_value(index) != value
             for index, value in self._template_values.items()
         )
+        options = {"rotate_views": True} if rotate_views else {}
         raw_outputs = self.python_connector.run(
-            runtime_operator=runtime_operator, timeout=timeout
+            runtime_operator=runtime_operator, timeout=timeout, **options
         )
         if template_overridden:
             self.python_connector.logger.warning(

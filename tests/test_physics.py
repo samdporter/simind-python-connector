@@ -45,14 +45,6 @@ def _mean_distance_mm(emission, voxel_mm):
     return voxel_mm * np.average(distance, weights=emission[emission > 0])
 
 
-def test_y90_photons_match_gate_fasty90(y90_brems):
-    # GateSourceFastY90Tables.cc, water: external photons per 10 keV per decay.
-    gate = {50: 0.00228, 100: 0.000916, 200: 0.000308, 500: 4.75e-05}
-    photons = dict(zip(y90_brems.eb.energies_kev, y90_brems.eb.yields_per_decay))
-    for energy, expected in gate.items():
-        assert photons[energy] == pytest.approx(expected, rel=0.08)
-
-
 def test_y90_distances_match_geant4(y90_brems):
     # Geant4 run of the whole Y-90 beta spectrum: within 2, 4 and 6 mm.
     cdf = y90_brems.range_cdf

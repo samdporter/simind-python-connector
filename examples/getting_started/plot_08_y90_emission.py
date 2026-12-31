@@ -20,19 +20,20 @@ output_dir.mkdir(parents=True, exist_ok=True)
 LIM_KEV = np.array([50, 100, 150, 200, 500, 1000])
 LIM_EB = np.array([3.67e-4, 1.22e-4, 6.15e-5, 3.69e-5, 5.13e-6, 5.07e-7])
 LIM_TOTAL = np.array([4.66e-4, 1.66e-4, 8.85e-5, 5.55e-5, 1.01e-5, 1.55e-6])
-# GATE fastY90 (GateSourceFastY90Tables.cc): % emitted within 1, 2, ... 10 mm.
-GATE_WITHIN = [27.3, 52.7, 72.2, 85.5, 93.8, 97.9, 99.5, 99.9, 100, 100]
 
 simind_file = Path(os.environ["SMC_DIR"]) / "y90.isd"
 simind_kev, simind_photons = np.loadtxt(simind_file, skiprows=1).T
 y90 = isd_calculator.calculate(
     "y90", [(2278.5, 1.0)], daughter_z=40, unique_first_forbidden=True
 )
-energy_kev = y90.eb.energies_kev + 5
+energy_kev = y90.eb.energies_kev + 5  # centres of 10 keV bins
+photons = (y90.eb.yields_per_decay + y90.ib.yields_per_decay) / 10
 eb_share = 100 * y90.eb.yields_per_decay
 eb_share /= y90.eb.yields_per_decay + y90.ib.yields_per_decay
 cdf = y90.range_cdf
 print("SIMIND / Lim:", np.interp(LIM_KEV, simind_kev, simind_photons) / LIM_TOTAL)
+package = np.exp(np.interp(np.log(LIM_KEV), np.log(energy_kev), np.log(photons)))
+print("Package / Lim:", package / LIM_TOTAL)
 print("EB share (%):", np.interp(LIM_KEV, energy_kev, eb_share))
 print("Lim EB share (%):", 100 * LIM_EB / LIM_TOTAL)
 print(
@@ -42,9 +43,11 @@ print(
 
 plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False})
 fig, axes = plt.subplots(1, 2, figsize=(9, 4), constrained_layout=True)
-axes[0].loglog(simind_kev, simind_photons, label="SIMIND y90.isd")
+axes[0].loglog(energy_kev, photons, label="This package")
 axes[0].plot(LIM_KEV, LIM_TOTAL, "x", label="Lim et al. (2018)")
+axes[0].plot(simind_kev, simind_photons, label="SIMIND y90.isd", zorder=1)
 axes[0].set(title="Photons per decay", ylabel="Photons per keV per decay")
+axes[0].set_ylim(5e-9, 2e-3)
 axes[1].semilogx(energy_kev, eb_share, label="This package")
 axes[1].plot(LIM_KEV, 100 * LIM_EB / LIM_TOTAL, "x", label="Lim et al. (2018)")
 axes[1].set(title="Share that is external bremsstrahlung", ylabel="%", ylim=(0, 100))
@@ -71,9 +74,7 @@ image = axes[0].imshow(
 )
 fig.colorbar(image, ax=axes[0], label="Fraction of photons per mm²")
 axes[0].set(title="Point source in water", xlabel="mm", ylabel="mm")
-axes[1].plot(10 * cdf.r_water_cm, 100 * cdf.cdf, label="This package")
-axes[1].plot(range(1, 11), GATE_WITHIN, "o", mfc="none", label="GATE fastY90")
+axes[1].plot(10 * cdf.r_water_cm, 100 * cdf.cdf)
 axes[1].set(title="Emitted within distance", xlabel="Distance (mm)", ylabel="%")
 axes[1].set(xlim=(0, 10.3), ylim=(0, 104))
-axes[1].legend(loc="lower right", frameon=False)
 fig.savefig(output_dir / "y90_distance.png", dpi=110)
