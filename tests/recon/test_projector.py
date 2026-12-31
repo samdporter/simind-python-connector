@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -98,6 +100,25 @@ def test_seed_changes_on_every_call():
         call[2] for call in adaptor.calls if call[:2] == ("add_runtime_switch", "RR")
     ]
     assert seeds == [100, 101, 102]
+
+
+def test_rotate_views_reaches_the_adaptor_and_spaces_the_seeds_by_view():
+    class Adaptor(FakeAdaptor):
+        def get_config(self):
+            return SimpleNamespace(get_value={29: 60}.get)
+
+        def run(self, rotate_views=False):
+            assert rotate_views
+            return super().run()
+
+    adaptor = Adaptor({"geom_coll_primary": FakeData(np.ones((2, 3, 4)))})
+    projector = SimindProjector(
+        adaptor, "template", "mu", normalise=_unit, seed=1, rotate_views=True
+    )
+    for _ in range(2):
+        projector.project(FakeData(np.ones((1, 1, 2))))
+    seeds = [call[2] for call in adaptor.calls if call[0] == "add_runtime_switch"]
+    assert seeds == [1, 61]
 
 
 def test_no_seed_means_no_rr_switch():

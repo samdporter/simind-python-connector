@@ -204,8 +204,9 @@ unaffected. It matters with septal penetration and collimator scatter (Index
 for Lu-177.
 
 ``connector.run(rotate_views=True)`` avoids this by rotating the maps and
-running each view at SIMIND's 0 degrees. It is available only on
-``SimindPythonConnector`` for a ``configure_voxel_phantom`` map. It requires
+running each view at SIMIND's 0 degrees. It needs a voxel phantom, and also
+works on the STIR and SIRF adaptors and as
+``SimindProjector(..., rotate_views=True)``. It requires
 default orientation (``DI=0``, density Index 32 = 0, no ``OR``), zero source
 shifts (Indices 16–18), zero density shifts (Indices 36, 37, 39), and a phantom
 inside the maps' inscribed cylinder. Runtime geometry overrides ``12``, ``29``,

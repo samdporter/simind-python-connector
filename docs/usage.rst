@@ -170,8 +170,8 @@ writes ``{output_prefix}_src.smi`` and ``{output_prefix}_dns.dmi``:
 
 V9 centring offsets and the default-orientation requirement apply to these
 connector-managed maps; see :doc:`geometry`. To avoid the oblique-photon
-azimuth issue described there, ``run(rotate_views=True)`` is available only on
-``SimindPythonConnector``. It rotates maps and starts SIMIND once per view; it
+azimuth issue described there, use ``run(rotate_views=True)``, here or on the
+STIR and SIRF adaptors. It rotates maps and starts SIMIND once per view; it
 requires the phantom to fit inside the maps' inscribed cylinder and does not
 support MPI, orbit files, or switches that move or replace the maps. Rotation
 interpolates density and quantizes source weights, so inspect geometry and

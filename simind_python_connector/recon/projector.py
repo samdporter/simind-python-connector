@@ -42,6 +42,8 @@ class SimindProjector:
       (A2 route 2, e.g. reference_normaliser);
     - activity_mbq(image) returns the total activity, which SIMIND is given
       through Index 25 (A2 route 1); no factor is applied.
+
+    rotate_views is passed on to the adaptor's run().
     """
 
     def __init__(
@@ -56,6 +58,7 @@ class SimindProjector:
         mask: Any = None,
         seed: Optional[int] = None,
         before_run: Optional[Callable[[Any, int], None]] = None,
+        rotate_views: bool = False,
     ) -> None:
         if (normalise is None) == (activity_mbq is None):
             raise ValueError(
@@ -71,6 +74,7 @@ class SimindProjector:
         self.mask = mask
         self.seed = seed
         self.before_run = before_run
+        self.rotate_views = rotate_views
         self.last_scale: Optional[float] = None
         self.last_outputs: Optional[dict[str, Any]] = None
         self._calls = 0
@@ -85,13 +89,17 @@ class SimindProjector:
         self.adaptor.set_source(x)
         if self.seed is not None:
             # A new seed per call keeps the MC noise of successive updates
-            # independent.
-            self.adaptor.add_runtime_switch("RR", self.seed + self._calls)
+            # independent. rotate_views itself uses one seed per view.
+            step = (
+                int(self.adaptor.get_config().get_value(29)) if self.rotate_views else 1
+            )
+            self.adaptor.add_runtime_switch("RR", self.seed + self._calls * step)
         if self.activity_mbq is not None:
             self.adaptor.set_activity(self.activity_mbq(x), self.time_per_projection_s)
         if self.before_run is not None:
             self.before_run(self.adaptor, self._calls)
-        outputs = self.adaptor.run()
+        options = {"rotate_views": True} if self.rotate_views else {}
+        outputs = self.adaptor.run(**options)
         scale = 1.0 if self.normalise is None else float(self.normalise(outputs, x))
         self._calls += 1
         self.last_scale = scale
