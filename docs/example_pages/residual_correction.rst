@@ -14,11 +14,17 @@ Compare three SIRF OSEM arms over three paired Poisson realisations (6 subsets,
 Both corrected arms use ``1/40`` of the expectation history budget,
 ``damping=0.5`` from zero and the ``1e-5`` positivity floor. Requires SIMIND,
 SIRF, NumPy, Matplotlib and ``phantomgen``; allow about 73 minutes after the
-:doc:`shared setup <index>` expectation is cached. See :doc:`/reconstruction`
+:ref:`shared setup <shared-nema>` expectation is cached. See :doc:`/reconstruction`
 for the residual model and diagnostics.
 
-Download the script: :download:`plot_13_residual_correction.py
-</examples/mc_scatter/plot_13_residual_correction.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.mc_scatter.plot_13_residual_correction
+
+Source: :download:`plot_13_residual_correction.py </examples/mc_scatter/plot_13_residual_correction.py>`.
 
 .. figure:: /_static/examples/residual_correction/reconstructions.png
    :alt: Truth, fast-only, scatter-corrected and residual-corrected slices

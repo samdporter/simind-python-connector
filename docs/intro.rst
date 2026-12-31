@@ -1,54 +1,23 @@
 .. _introduction:
 
-Introduction
-============
+How the connector works
+=======================
 
-``simind-python-connector`` wraps SIMIND configuration, subprocess/MPI execution,
-and Interfile header conversion in Python. SIMIND is licensed and installed
-separately—this project is independent of SIMIND and Lund University (see
-:doc:`installation`).
+The connector prepares the input files, runs your separately installed
+SIMIND executable and reads its Interfile projections. It can run a single
+process or :ref:`use MPI <mpi-execution>`.
 
-Choosing an Entry Point
------------------------
+1. **Choose a scanner.** Start with a packaged preset or supply your own
+   YAML or SMC file. See :doc:`usage`.
+2. **Define the source and attenuator.** Supply NumPy arrays or use a
+   :doc:`phantom <phantoms>`. Set the :doc:`count scale <normalisation>`
+   separately from the number of photon histories.
+3. **Choose the acquisition.** Set the detector geometry, views and energy
+   windows. To match a measured scan, see :doc:`geometry`.
+4. **Read the projections.** Use ``SimindPythonConnector`` for NumPy arrays.
+   For STIR, SIRF or PyTorch tensors with PyTomography conventions, compare
+   :doc:`backend requirements and array layouts <backends>`.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 24 22 22 16 16
-
-   * - Entry point
-     - Inputs
-     - Outputs
-     - Optional deps
-     - When to use
-   * - ``SimindPythonConnector``
-     - NumPy ``(z, y, x)`` arrays or ``phantoms`` objects
-     - ``dict[str, ProjectionResult]`` with ``(view, axial, bin)`` arrays
-     - None (SIMIND only)
-     - Direct NumPy workflows and custom scripts
-   * - ``StirSimindAdaptor``
-     - STIR images ``(z, y, x)`` or ``set_phantom()``
-     - STIR ``ProjData``
-     - ``stir`` + ``stir.extra`` (or ``stirextra``)
-     - STIR pipelines and template-matched acquisitions
-   * - ``SirfSimindAdaptor``
-     - SIRF ``ImageData`` ``(z, y, x)`` or ``set_phantom()``
-     - SIRF ``AcquisitionData``
-     - SIRF (``sirf.STIR``)
-     - SIRF reconstructions and ``recon`` workflows
-   * - ``PyTomographySimindAdaptor``
-     - ``torch.Tensor`` ``(x, y, z)``
-     - ``torch.Tensor`` ``(view, bin, axial)`` + headers
-     - ``torch`` + ``pytomography``
-     - PyTorch / PyTomography system-matrix pipelines
-   * - ``simind_python_connector.recon``
-     - Image estimate, acquisition, and forward model
-     - Scatter/residual terms and OSEM/CIL reconstructions
-     - SIRF (``recon.osem``), CIL + SIRF (``recon.cil``), ``scipy``
-     - Iterative reconstruction with periodic MC updates
-
-Next Steps
-----------
-
-- Set up SIMIND and optional extras in :doc:`installation`.
-- Learn the Python API and adaptor patterns in :doc:`usage`.
-- Check axis and start-angle conventions across packages in :doc:`geometry`.
+To try the complete workflow with NumPy, follow :doc:`installation` and
+:doc:`tutorial`. For iterative scatter or residual correction, see
+:doc:`reconstruction`.

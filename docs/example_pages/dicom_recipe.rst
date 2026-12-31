@@ -15,11 +15,11 @@ Requires ``pydicom`` plus either ``stir`` (for ``backend="stir"``) or
    from simind_python_connector.builders import STIRSPECTAcquisitionDataBuilder
    from simind_python_connector.utils import get_array
 
-   for backend in ("stir", "sirf"):
-       builder = STIRSPECTAcquisitionDataBuilder(backend=backend)
-       builder.update_header_from_dicom("/path/to/peak.dcm")
-       acquisition = builder.build(output_path=f"projection_{backend}")
-       projection = get_array(acquisition)
+   backend = "stir"  # Use "sirf" for SIRF.
+   builder = STIRSPECTAcquisitionDataBuilder(backend=backend)
+   builder.update_header_from_dicom("/path/to/peak.dcm")
+   acquisition = builder.build(output_path=f"projection_{backend}")
+   projection = get_array(acquisition)
 
 Both return arrays shaped ``(1, axial, view, bin)`` in the original DICOM
 frame order. Passing ``output_path`` writes ``<output_path>.hs`` and

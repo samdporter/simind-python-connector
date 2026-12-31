@@ -1,28 +1,28 @@
 .. _datasets:
 
-Datasets
-========
+Y-90 phantom dataset
+====================
 
-Y-90 phantom data
------------------
+Locate the files
+----------------
 
-The real-data pages use a measured Y-90 bremsstrahlung phantom scan and its
-matching CT series. ``fetch_y90_phantom()`` locates the dataset directory:
-
-.. code-block:: python
-
-    from simind_python_connector.datasets import fetch_y90_phantom
-
-    data_dir = fetch_y90_phantom()
-
-Because the Y-90 study has no public download yet, set
-``SIMIND_CONNECTOR_Y90_DATA`` to your local directory containing:
+The Y-90 examples use a measured bremsstrahlung phantom scan and its
+matching CT series. There is no public download. Set
+``SIMIND_CONNECTOR_Y90_DATA`` to the local directory containing these files.
 
 - ``peak.dcm`` — projection DICOM file;
 - ``peak.hs`` and ``peak.s`` — measured projections as Interfile;
 - ``umap_zoomed.hv`` and ``umap_zoomed.v`` — vendor attenuation map (used only
   as a registration reference and reconstruction grid);
 - ``ctac`` — CT series as a directory of DICOM slices.
+
+Check that the connector can locate the dataset.
+
+.. code-block:: python
+
+    from simind_python_connector.datasets import fetch_y90_phantom
+
+    data_dir = fetch_y90_phantom()
 
 ``fetch_y90_phantom()`` raises ``RuntimeError`` if ``SIMIND_CONNECTOR_Y90_DATA``
 is unset and ``FileNotFoundError`` if any required file is missing.

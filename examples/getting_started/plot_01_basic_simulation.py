@@ -3,7 +3,7 @@
 Run SIMIND from a voxelized source and attenuation map, read the total
 projection back as a NumPy array, and compare two random seeds. The same
 ``RR`` seed reproduces a run exactly; a different seed changes only the Monte
-Carlo noise. Geometry is four 360-degree views of 32 x 32 bins at 4 mm, with
+Carlo noise. Each of four views over 360 degrees has 32 x 32 bins at 4 mm. Use
 the default source quantization and an eightfold history multiplier.
 """
 
@@ -45,12 +45,12 @@ mu_map[body] = 0.15
 PHOTON_MULTIPLIER = 8
 
 
-def run_case(seed: int, prefix: str) -> np.ndarray:
+def run_case(seed: int) -> np.ndarray:
     """Run the same simulation with one random seed and return the total."""
     connector = SimindPythonConnector(
         config_source=configs.get("Example.yaml"),
         output_dir=output_dir,
-        output_prefix=prefix,
+        output_prefix=f"seed_{seed}",
         quantization_scale=DEFAULT_QUANTIZATION_SCALE,
     )
     connector.configure_voxel_phantom(
@@ -83,8 +83,8 @@ def run_case(seed: int, prefix: str) -> np.ndarray:
     return require_output_keys(outputs, "tot_w1")["tot_w1"].projection
 
 
-first = run_case(42, "basic_seed_42")
-second = run_case(43, "basic_seed_43")
+first = run_case(42)
+second = run_case(43)
 print(f"First projection shape: {first.shape}, sum: {float(first.sum()):.3f}")
 print(f"Second projection sum: {float(second.sum()):.3f}")
 print(f"Mean absolute difference: {float(np.mean(np.abs(second - first))):.4f}")

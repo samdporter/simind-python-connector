@@ -1,10 +1,13 @@
 # simind-python-connector
 
-Python tools for running the SIMIND Monte Carlo SPECT simulator and returning projections as NumPy arrays or native STIR, SIRF, and PyTomography objects (Python >= 3.10). SIMIND is licensed separately and is not included; this project is independent of SIMIND and Lund University.
+Run the SIMIND Monte Carlo SPECT simulator from Python 3.10 or newer. Read
+projections as NumPy arrays or as native STIR, SIRF, and PyTomography objects.
+SIMIND is licensed and installed separately. This project is independent of
+SIMIND and Lund University.
 
 ## Quick Start
 
-Install the package (add `[examples]` for plotting dependencies):
+Install the Python package:
 
 ```bash
 pip install simind-python-connector
@@ -20,7 +23,7 @@ export SIMIND_VERSION=9
 
 Earlier Linux v9 builds could crash or silently corrupt SCATTWIN projections. For v8, change both paths and set `SIMIND_VERSION=8` (the connector default).
 
-Run a simulation from Python (no STIR, SIRF, or PyTomography required):
+Run this script with Python to simulate four views of a small Tc-99m phantom:
 
 ```python
 import numpy as np
@@ -29,10 +32,13 @@ from simind_python_connector import SimindPythonConnector, configs
 source = np.zeros((32, 32, 32), dtype=np.float32)  # (z, y, x)
 source[12:20, 12:20, 12:20] = 1.0
 mu_map = np.zeros_like(source)
-mu_map[source > 0] = 0.15  # cm^-1 at photon energy
+mu_map[source > 0] = 0.15  # cm^-1 at 140 keV
 
-connector = SimindPythonConnector(configs.get("Example.yaml"), "output/basic", "case01")
+connector = SimindPythonConnector(
+    configs.get("Example.yaml"), output_dir="output/basic", output_prefix="case01"
+)
 connector.configure_voxel_phantom(source, mu_map, voxel_size_mm=4.0)
+connector.add_config_value(29, 4)  # Number of views
 connector.set_energy_windows([126], [154], [0])
 connector.add_runtime_switch("FI", "tc99m")
 connector.add_runtime_switch("CC", "ma-lehr")
@@ -40,24 +46,25 @@ connector.add_runtime_switch("NN", 1)
 connector.add_runtime_switch("RR", 42)
 
 outputs = connector.run()
-print(outputs["tot_w1"].projection.shape)
+total = outputs["tot_w1"].projection
+print(total.shape)  # (4, 32, 32)
 ```
 
-See [installation](https://simind-python-connector.readthedocs.io/en/latest/installation.html) and [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples).
+`tot_w1` is the total projection in the first energy window. Its NumPy axes
+are `(view, axial, bin)`, so `total[0]` selects the first detector image.
+SIMIND writes its inputs and Interfile outputs under `output/basic/`. This
+small run uses the packaged activity settings. See the
+[normalisation guide](https://simind-python-connector.readthedocs.io/en/latest/normalisation.html)
+to set a known activity or match a reference projection.
 
-## Documentation & Examples
+See [installation](https://simind-python-connector.readthedocs.io/en/latest/installation.html) for optional dependencies and [Y-90 and Ac-225 examples](https://simind-python-connector.readthedocs.io/en/latest/usage.html#isotope-examples) for other sources.
 
-- [Workflow tutorial](https://simind-python-connector.readthedocs.io/en/latest/tutorial.html): progressive guide from a basic simulation to reconstruction and Monte Carlo scatter correction.
-- [Example gallery](https://simind-python-connector.readthedocs.io/en/latest/example_pages/index.html): downloadable scripts and figures.
-- `examples/getting_started/` and `examples/phantoms/`: core simulations, energy windows, custom configs, SCATTWIN vs. PENETRATE, density conversion, and analytic/library phantoms.
-- `examples/backends/`: STIR, SIRF, and PyTomography adaptors, plus the [DICOM projection recipe](https://simind-python-connector.readthedocs.io/en/latest/example_pages/dicom_recipe.html).
-- `examples/mc_scatter/` and `examples/cil/`: Monte Carlo scatter and residual correction with SIRF OSEM and CIL. The NEMA/IEC examples also require:
+## Documentation and examples
 
-  ```bash
-  pip install "phantomgen @ git+https://github.com/varzakis/phantomgen"
-  ```
-
-- `examples/real_data/`: restricted Y-90 CT conversion and effective attenuation energy, plus synthetic Y-90 post-radioembolization and dual-isotope cardiac SPECT examples. Source data for the measured Y-90 pages are not redistributed; see [datasets](https://simind-python-connector.readthedocs.io/en/latest/datasets.html).
+- [Configure a simulation](https://simind-python-connector.readthedocs.io/en/latest/usage.html) covers phantoms, energy windows, outputs and MPI.
+- [Choose a backend](https://simind-python-connector.readthedocs.io/en/latest/backends.html) compares dependencies and array layouts for STIR, SIRF and PyTomography.
+- [Browse examples](https://simind-python-connector.readthedocs.io/en/latest/example_pages/index.html) for plotting, DICOM, reconstruction and scatter correction. Examples 11–15 and 17 use shared helpers from a repository checkout.
+- [Set up the Y-90 phantom dataset](https://simind-python-connector.readthedocs.io/en/latest/datasets.html) for the measured-data examples. The scan is not redistributed.
 
 ## License
 

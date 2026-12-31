@@ -1,52 +1,65 @@
-simind-python-connector Documentation
-=====================================
+simind-python-connector
+=======================
 
-``simind-python-connector`` runs the SIMIND Monte Carlo SPECT simulator from
-Python and returns projections as NumPy arrays or native STIR, SIRF, and
-PyTomography objects.
+Run the SIMIND Monte Carlo SPECT simulator from Python. Read projections as
+NumPy arrays or pass them to STIR, SIRF or PyTomography.
 
-Start with :doc:`installation` to pair the package with your SIMIND binary,
-then see :doc:`usage` for the core API and adaptor workflows.
+**First run:** :doc:`Install the connector and SIMIND <installation>`, then
+:doc:`simulate four Tc-99m views <tutorial>`. For more workflows, browse the
+:doc:`example gallery <example_pages/index>`.
 
 .. toctree::
-   :maxdepth: 2
-   :caption: Getting Started
+   :caption: Get started
+   :maxdepth: 1
+   :titlesonly:
 
    intro
    installation
-   usage
    tutorial
 
 .. toctree::
-   :maxdepth: 2
-   :caption: User Guides
-
-   geometry
-   normalisation
-   phantoms
-   backends
-   reconstruction
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Examples & Data
-
-   example_pages/index
-   datasets
-   simind_validation
-
-.. toctree::
+   :caption: Configure a simulation
    :maxdepth: 1
-   :caption: Reference & Development
+   :titlesonly:
+
+   usage
+   phantoms
+   normalisation
+   geometry
+
+.. toctree::
+   :caption: Reconstruct projections
+   :maxdepth: 1
+   :titlesonly:
+
+   backends
+   adaptors
+   reconstruction
+   spectub_cache_interference
+
+.. toctree::
+   :caption: Reference
+   :maxdepth: 1
+   :titlesonly:
 
    api
-   testing
-   contributing
+   simind_validation
    changelog
 
-Indices and tables
-==================
+.. toctree::
+   :caption: Examples and data
+   :maxdepth: 1
+   :titlesonly:
 
-* :ref:`genindex`
-* :ref:`modindex`
-* :ref:`search`
+   datasets
+   example_pages/index
+
+.. toctree::
+   :caption: Development
+   :maxdepth: 1
+   :titlesonly:
+
+   testing
+   contributing
+
+:ref:`search` · :ref:`genindex` · :ref:`modindex`

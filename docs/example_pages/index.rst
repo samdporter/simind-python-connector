@@ -7,12 +7,23 @@ Install the plotting dependencies with:
 
    pip install "simind-python-connector[examples]"
 
-Examples that run SIMIND also require a separate SIMIND installation; see
-:doc:`/installation`. Download any runnable script from its page and execute it
-directly with ``python <script>.py``. Scripts write outputs under
-``$SIMIND_EXAMPLES_OUTPUT`` (defaulting to ``output/``).
+Start with :doc:`/tutorial` for a four-view simulation. For a plotted
+comparison of two random seeds, follow :doc:`basic_simulation`.
+To try an example without SIMIND, use
+:doc:`custom_configuration` or :doc:`density_conversion`.
 
-Figures come from recorded reference runs.
+Scripts write to ``output/`` by default. Set ``SIMIND_EXAMPLES_OUTPUT`` to
+change the destination. Figures on these pages come from reference runs.
+
+.. _example-checkout:
+
+Examples 11–15 and 17 import shared helpers. Follow the
+:ref:`checkout instructions <examples-checkout>` and run the command on each
+page from the repository root.
+
+.. contents:: On this page
+   :local:
+   :depth: 1
 
 Getting Started
 ---------------
@@ -46,6 +57,8 @@ Reconstruction Backends
    pytomography_osem
    dicom_recipe
 
+.. _shared-nema:
+
 MC Scatter & Residual Correction
 --------------------------------
 
@@ -59,8 +72,9 @@ ratio. Partial-volume effects at mask edges lower even the truth image's score
 in the recovery plots, and error bars represent Poisson variation rather than
 Monte Carlo uncertainty.
 
-Install SIRF and ``phantomgen`` as described in :doc:`/installation` and
-:doc:`/phantoms`; the CIL tutorials also require CIL.
+These five examples require SIRF, ``phantomgen``, :ref:`MPI <mpi-execution>`
+and the :ref:`repository checkout <example-checkout>`. Install CIL for the
+last two. See :doc:`/installation` and :doc:`/backends`.
 
 .. toctree::
    :maxdepth: 1
@@ -71,8 +85,10 @@ Install SIRF and ``phantomgen`` as described in :doc:`/installation` and
    cil_scatter
    cil_rdp_svrg
 
-Clinical Y-90
--------------
+Measured Y-90 phantom
+---------------------
+
+Both pages require the :doc:`restricted phantom dataset </datasets>`.
 
 .. toctree::
    :maxdepth: 1

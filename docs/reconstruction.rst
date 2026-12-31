@@ -1,10 +1,15 @@
-Reconstruction with SIMIND Corrections
-======================================
+Reconstruct with SIMIND corrections
+===================================
 
-``simind_python_connector.recon`` integrates SIMIND-simulated additive
-corrections into iterative SPECT reconstructions. It requires
-``SirfSimindAdaptor`` and SIRF ``ImageData`` / ``AcquisitionData`` objects (the
-core package never imports it).
+Use SIMIND projections to estimate an additive correction for iterative SPECT
+reconstruction. The SIRF OSEM and CIL workflows below use
+``SirfSimindAdaptor`` and SIRF ``ImageData`` and ``AcquisitionData`` objects.
+For CIL, also install ``cil``. See :doc:`backends` for dependencies.
+
+- Use ``ScatterCorrection`` for scatter estimates in :ref:`recon-sirf-osem`
+  or :ref:`recon-cil`.
+- Use :ref:`recon-residual` to account for the difference between a fast
+  acquisition model and a more accurate one.
 
 Forward Model
 -------------
@@ -42,8 +47,10 @@ Key behaviours:
   e.g. ``lambda x: float(x.as_array().sum())`` when ``x`` is in MBq, paired with
   ``time_per_projection_s``). See :doc:`normalisation`.
 
-SIRF OSEM
----------
+.. _recon-sirf-osem:
+
+Run SIRF OSEM
+-------------
 
 .. code-block:: python
 
@@ -60,7 +67,7 @@ SIRF OSEM
     correction = ScatterCorrection(
         projector, smoothing_fwhm_bins=3.0, smooth_across_views=True,
     )
-    zero_additive = measured.get_uniform_copy(0)
+    zero_additive = measured.get_uniform_copy(0)  # Start with no scatter estimate.
     updater = AdditiveUpdater(
         correction, UpdateSchedule(every=10), zero_additive, damping=0.5,
     )
@@ -76,6 +83,9 @@ SIRF OSEM
   measured data instead, pass ``ScatterCorrection(projector, measured=measured, ...)``
   with ``measured_normaliser(measured)`` (see :ref:`scaling-scatter-to-measured-data`
   and :doc:`example_pages/scatter_normalisation`).
+- The first OSEM pass uses ``initial_additive`` with the floor applied.
+  If you already have a scatter estimate, pass it as ``initial_additive``
+  when constructing ``AdditiveUpdater``.
 - ``make_model`` must return a fresh, configured, not-yet-set-up SIRF
   acquisition model on every call (with a fresh matrix if matrix-based).
 - ``run_osem_with_corrections`` ignores ``updater.schedule``: it runs
@@ -83,8 +93,10 @@ SIRF OSEM
   (which must be a multiple of ``num_subsets``) and calls ``updater.update_now``
   between passes.
 
-CIL
----
+.. _recon-cil:
+
+Run CIL with scheduled corrections
+----------------------------------
 
 .. code-block:: python
 
@@ -122,8 +134,10 @@ CIL
 See :doc:`example_pages/mc_scatter_osem`, :doc:`example_pages/cil_scatter`, and
 :doc:`example_pages/cil_rdp_svrg` for complete workflows.
 
-Residual Correction (Fu & Qi)
------------------------------
+.. _recon-residual:
+
+Apply residual correction (Fu & Qi)
+-----------------------------------
 
 Fu & Qi (Med Phys 37:704, 2010) reconstruct with a fast model while matching
 the forward projection of an accurate model via the residual additive term:

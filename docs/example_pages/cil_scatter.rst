@@ -4,10 +4,16 @@ CIL scatter correction
 Add a dynamically updated SIMIND scatter estimate to a CIL ``ISTA``
 reconstruction over six Kullback-Leibler subset objectives. Requires SIMIND,
 SIRF, CIL, NumPy, Matplotlib and ``phantomgen``; allow about 71 minutes after
-the :doc:`shared setup <index>` expectation is cached.
+the :ref:`shared setup <shared-nema>` expectation is cached.
 
-Download the script: :download:`plot_14_cil_scatter.py
-</examples/cil/plot_14_cil_scatter.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.cil.plot_14_cil_scatter
+
+Source: :download:`plot_14_cil_scatter.py </examples/cil/plot_14_cil_scatter.py>`.
 
 Setup
 -----

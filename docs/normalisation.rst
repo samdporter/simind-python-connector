@@ -1,40 +1,17 @@
-Normalising SIMIND Output
-=========================
+Scale projections to counts
+===========================
 
-SIMIND projections represent simulated histories scaled by internal rules and
-require explicit normalisation before comparing with or adding to measured or
-analytic projections.
+Set the projection count scale before comparing simulated projections with
+measured or analytic projections. Use known activity and acquisition time when
+you have them, or scale to a reference projection. Source-map quantisation and
+the photon multiplier control Monte Carlo noise.
 
-Photon Histories vs Counts
---------------------------
+.. contents:: On this page
+   :local:
+   :depth: 1
 
-Voxel values in SIMIND source (``.smi``) and density (``.dmi``) maps are
-**signed** 16-bit integers (``int16``); values ≥ 32768 wrap negative and
-corrupt the map, so the connector caps both maps at 32767.
-
-When writing the source map, the connector scales the maximum voxel value to
-``32767 * quantization_scale`` and rounds to integer weights:
-
-.. code-block:: python
-
-    source_scaled = source / source.max() * (32767 * quantization_scale)
-    source_written = np.clip(np.round(source_scaled), 0, 32767)
-
-- ``quantization_scale`` must be in ``(0, 1]``. The default is
-  ``DEFAULT_QUANTIZATION_SCALE = 500 / 32767``; passing ``1.0`` uses the full
-  signed 16-bit dynamic range.
-- A non-zero source map that rounds entirely to zeros raises ``ValueError``. If
-  more than 1% of total source activity falls in voxels that round to zero, the
-  connector logs a warning advising a larger ``quantization_scale``.
-- Increasing ``quantization_scale`` or the runtime switch ``NN`` (an integer
-  ``>= 1``, set via ``photon_multiplier`` on adaptors or
-  ``add_runtime_switch("NN", ...)``) simulates more photon histories and
-  reduces Monte Carlo noise, **without changing the projection count scale**.
-- Multiplying a NumPy source array by a constant leaves ``source_written``
-  unchanged because the array is normalised by ``source.max()``.
-
-Route 1: Known Activity
------------------------
+Set known activity and acquisition time
+---------------------------------------
 
 When the total activity is known, set SIMIND Index 25 (activity [MBq] ×
 acquisition time per projection [s]):
@@ -51,8 +28,8 @@ is in MBq/voxel), ``configure_phantom(..., time_per_projection_s=1.0)`` and
 ``set_phantom(..., time_per_projection_s=1.0)`` set Index 25 automatically
 (defaulting to ``1.0`` s).
 
-Route 2: Scaling to a Reference Projection
-------------------------------------------
+Scale to a reference projection
+-------------------------------
 
 When activity is unknown, compute a global scalar factor with
 :func:`simind_python_connector.normalisation.scale_to_reference` and apply it
@@ -117,10 +94,38 @@ Against measured data:
    defines a relative scale only and does not establish absolute detector
    sensitivity.
 
+Reduce Monte Carlo noise
+------------------------
+
+Voxel values in SIMIND source (``.smi``) and density (``.dmi``) maps are
+**signed** 16-bit integers (``int16``); values ≥ 32768 wrap negative and
+corrupt the map, so the connector caps both maps at 32767.
+
+When writing the source map, the connector scales the maximum voxel value to
+``32767 * quantization_scale`` and rounds to integer weights:
+
+.. code-block:: python
+
+    source_scaled = source / source.max() * (32767 * quantization_scale)
+    source_written = np.clip(np.round(source_scaled), 0, 32767)
+
+- ``quantization_scale`` must be in ``(0, 1]``. The default is
+  ``DEFAULT_QUANTIZATION_SCALE = 500 / 32767``; passing ``1.0`` uses the full
+  signed 16-bit dynamic range.
+- A non-zero source map that rounds entirely to zeros raises ``ValueError``. If
+  more than 1% of total source activity falls in voxels that round to zero, the
+  connector logs a warning advising a larger ``quantization_scale``.
+- Increasing ``quantization_scale`` or the runtime switch ``NN`` (an integer
+  ``>= 1``, set via ``photon_multiplier`` on adaptors or
+  ``add_runtime_switch("NN", ...)``) simulates more photon histories and
+  reduces Monte Carlo noise, **without changing the projection count scale**.
+- Multiplying a NumPy source array by a constant leaves ``source_written``
+  unchanged because the array is normalised by ``source.max()``.
+
 .. _scaling-scatter-to-measured-data:
 
-Scaling Scatter to Measured Data
---------------------------------
+Scale scatter to measured data
+------------------------------
 
 Dewaraja et al. (Med Phys 44(12):6364–6376, 2017) scale the SIMIND scatter
 estimate to measured projections :math:`Y` either pixel-wise,

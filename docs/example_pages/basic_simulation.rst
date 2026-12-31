@@ -7,22 +7,26 @@ random seeds. Requires SIMIND, NumPy, and Matplotlib.
 Download the script: :download:`plot_01_basic_simulation.py
 </examples/getting_started/plot_01_basic_simulation.py>`.
 
+Run ``python plot_01_basic_simulation.py`` from the download directory.
+
 Core workflow
 -------------
 
 Each run configures a ``32 x 32 x 32`` voxel phantom (``4.0 mm`` voxels),
-four 360-degree views (``180.0`` deg start, ``CW``, ``250.0 mm`` radius), and
+four views over 360° (``180.0`` deg start, ``CW``, ``250.0 mm`` radius), and
 a Tc-99m ``126–154 keV`` energy window with photon history multiplier
 ``NN=8`` (8x the quantized histories per voxel):
 
 .. code-block:: python
 
    connector = SimindPythonConnector(
-       configs.get("Example.yaml"), output_dir=output_dir, output_prefix="basic_seed_42"
+       configs.get("Example.yaml"), output_dir=output_dir, output_prefix="seed_42"
    )
    connector.configure_voxel_phantom(source=source, mu_map=mu_map, voxel_size_mm=4.0, scoring_routine=1)
    connector.configure_acquisition(geometry)
    connector.set_energy_windows([126.0], [154.0], [0])
+   connector.add_runtime_switch("FI", "tc99m")
+   connector.add_runtime_switch("CC", "ma-lehr")
    connector.add_runtime_switch("NN", 8)
    connector.add_runtime_switch("RR", 42)
    outputs = connector.run()

@@ -1,5 +1,5 @@
-Phantoms
-========
+Simulate a phantom
+==================
 
 ``simind_python_connector.phantoms`` defines analytic, library, and voxel
 phantoms as Python objects. Simulate them via
@@ -13,8 +13,17 @@ available via ``configure_voxel_phantom`` (or ``set_source`` / ``set_mu_map``).
   ``set_source(...)`` / ``set_mu_map(...)`` are mutually exclusive: setting both
   raises ``ValueError`` in ``run()``.
 
+Choose an analytic phantom for shapes defined in SIMIND coordinates, a library
+phantom for SIMIND's built-in voxel datasets, or a voxel phantom for activity
+and density arrays. See :doc:`geometry` for voxel axes and mu-map types and
+:doc:`normalisation` for the projection count scale.
+
 Phantom configuration enables Flag 14 so SIMIND writes the required Interfile
 headers (Index 14 selects the attenuator shape or voxel-map routine).
+
+.. contents:: On this page
+   :local:
+   :depth: 1
 
 Coordinates
 -----------
@@ -25,8 +34,8 @@ Analytic shapes use SIMIND coordinates in **cm**: ``x`` is the patient axis
 ``(z, y, x)`` arrays, array ``z`` is SIMIND ``-x``, array ``y`` is ``-z``, and
 array ``x`` is ``+y``.
 
-Analytic Phantoms
------------------
+Define an analytic phantom
+--------------------------
 
 .. code-block:: python
 
@@ -69,16 +78,16 @@ Analytic Phantoms
   ``"hot"`` (``/HO``), or ``"cold"`` (``/CO``), with optional ``background``
   (``/BG``).
 
-Library Phantoms
-----------------
+Use a built-in SIMIND phantom
+-----------------------------
 
 ``LibraryPhantom.ZUBAL_TORSO``, ``ZUBAL_BRAIN``, ``ZUBAL_WHOLE_BODY``, and
 ``NEMA_IQ`` select SIMIND's built-in voxel phantoms via ``/FZ:phantom`` (the
 connector copies ``phantom.zub`` into the run directory). Flag 15 is enabled
 so SIMIND writes the aligned density (requires Flag 11 on in the base config).
 
-Voxel Phantoms and ``phantomgen``
----------------------------------
+Build a voxel phantom
+---------------------
 
 ``VoxelPhantom(activity_mbq, density_g_cm3, voxel_size_mm, masks={})`` holds
 3D ``(z, y, x)`` arrays (activity in MBq/voxel and water-equivalent density in
@@ -104,8 +113,8 @@ SIMIND ``-z`` (posterior). Density is normalised to the median mu of the
 background fill, making it water-equivalent regardless of the energy used in
 ``phantomgen``.
 
-Ground Truth
-------------
+Get ground-truth images
+-----------------------
 
 ``voxelise(phantom, shape_zyx, voxel_size_mm, supersample=1)`` samples an
 ``AnalyticPhantom`` onto a centred ``(z, y, x)`` grid, returning

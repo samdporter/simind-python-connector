@@ -1,36 +1,26 @@
-Geometry Considerations
-=======================
+Projection and image geometry
+=============================
 
-Conventions across SIMIND, STIR/SIRF, and PyTomography
-------------------------------------------------------
+Use a measured acquisition as a template to match its projection geometry.
+For array inputs and native projections, check the axis order, units, and
+start-angle convention for your backend.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 26 16 24 14 20
+.. contents:: On this page
+   :local:
+   :depth: 1
 
-   * - Component
-     - Image axes
-     - Projection axes
-     - Units
-     - Start angle
-   * - ``SimindPythonConnector``
-     - ``(z, y, x)``
-     - ``(view, axial, bin)`` (raw Interfile via ``simind_python_connector.utils.interfile``)
-     - cm (config), mm (API inputs)
-     - SIMIND convention in ``.h00``; STIR convention in ``.hs``
-   * - ``StirSimindAdaptor`` / ``SirfSimindAdaptor``
-     - ``(z, y, x)``
-     - ``(tof, axial, view, bin)``; view 0 is ``arr[0, :, 0, :]``
-     - mm
-     - ``(SIMIND + 180) mod 360``
-   * - ``PyTomographySimindAdaptor``
-     - ``(x, y, z)``
-     - ``(view, bin, axial)`` (axial reversed)
-     - mm (``voxel_size_mm``)
-     - ``.h00`` (SIMIND) when PyTomography installed, else ``.hs`` (STIR)
+Axis order, units, and start angle
+----------------------------------
 
-PyTomography ``.h00`` vs ``.hs`` headers
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Compare :doc:`image and projection axes <backends>` before indexing a view.
+For example, the first STIR or SIRF detector image is ``arr[0, :, 0, :]``.
+
+SIMIND's ``.h00`` header gives the original start angle. The converted
+``.hs`` header uses the STIR convention, ``(SIMIND + 180) mod 360``.
+Use the header expected by your reader.
+
+Choose a SIMIND header for PyTomography
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 When PyTomography is installed, ``PyTomographySimindAdaptor.get_output_header_path``
 returns SIMIND's ``.h00`` header (SIMIND's start-angle convention), which
@@ -59,7 +49,7 @@ frame, row, and column order (``arr[0, row, frame, col]``).
   reconstruction without manual flips. Connector internals convert ``(x, y, z)``
   to SIMIND ``(z, y, x)`` (reversing ``z``) when writing ``.smi``/``.dmi`` files.
 
-Units and Voxel Geometry
+Configure the voxel grid
 ------------------------
 
 SIMIND parameters are configured in **cm**, while STIR/SIRF geometries use
@@ -97,8 +87,8 @@ order—SIRF from ``voxel_sizes()``, STIR from 1-based ``get_grid_spacing()``
   origins matching within ``1e-3`` mm, and direction matrices matching within
   ``1e-6``.
 
-Mu-map types and Flag 11
-~~~~~~~~~~~~~~~~~~~~~~~~
+Choose attenuation, density, or CT input
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``mu_map_type`` and ``mu_map_energy_kev`` are passed to
 ``SimindPythonConnector.configure_voxel_phantom`` or the adaptor constructors
@@ -114,12 +104,13 @@ Mu-map types and Flag 11
 map **only when Flag 11 (phantom interactions) is enabled**; when Flag 11 is off,
 it writes an all-zero density map.
 
-Simulating a Measured Acquisition
----------------------------------
+Match a measured acquisition
+----------------------------
 
 Pass a measured SIRF ``AcquisitionData``, STIR ``ProjData``, or ``.hs`` header
-path to ``set_template()`` on ``SirfSimindAdaptor`` or ``StirSimindAdaptor`` to
-run SIMIND in that exact geometry:
+path to ``set_template()`` on ``SirfSimindAdaptor`` or ``StirSimindAdaptor``.
+The adaptor configures SIMIND from the template and checks the resulting
+geometry against the tolerances below.
 
 .. code-block:: python
 

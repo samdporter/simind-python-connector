@@ -1,7 +1,42 @@
 .. _api:
 
-API Documentation
-=================
+Python API reference
+====================
+
+Start with :class:`~simind_python_connector.connectors.python_connector.SimindPythonConnector`
+or see :doc:`adaptors` for backend examples.
+
+.. contents:: API by topic
+   :local:
+   :depth: 1
+
+Connectors and Adaptors
+-----------------------
+
+.. automodule:: simind_python_connector.connectors.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.connectors.python_connector
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.connectors.stir_adaptor
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.connectors.sirf_adaptor
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.connectors.pytomography_adaptor
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 Top-Level Package
 -----------------
@@ -43,34 +78,6 @@ Builders
    :show-inheritance:
 
 .. automodule:: simind_python_connector.builders.image_builder
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Connectors and Adaptors
------------------------
-
-.. automodule:: simind_python_connector.connectors.base
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-.. automodule:: simind_python_connector.connectors.python_connector
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-.. automodule:: simind_python_connector.connectors.stir_adaptor
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-.. automodule:: simind_python_connector.connectors.sirf_adaptor
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-.. automodule:: simind_python_connector.connectors.pytomography_adaptor
    :members:
    :undoc-members:
    :show-inheritance:

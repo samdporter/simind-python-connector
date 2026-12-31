@@ -7,11 +7,17 @@ update SIMIND scatter from the current image using
 ``reference_normaliser(full_model)``, ``smoothing_fwhm_bins=3.0``,
 ``smooth_across_views=True``, ``damping=0.5`` and ``1/40`` of the expectation
 history budget. Requires SIMIND, SIRF, CIL, NumPy, Matplotlib and
-``phantomgen``; allow about 3.3 hours after the :doc:`shared setup <index>`
+``phantomgen``; allow about 3.3 hours after the :ref:`shared setup <shared-nema>`
 expectation is cached.
 
-Download the script: :download:`plot_15_cil_rdp_svrg.py
-</examples/cil/plot_15_cil_rdp_svrg.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.cil.plot_15_cil_rdp_svrg
+
+Source: :download:`plot_15_cil_rdp_svrg.py </examples/cil/plot_15_cil_rdp_svrg.py>`.
 
 How SVRG handles scatter updates
 --------------------------------

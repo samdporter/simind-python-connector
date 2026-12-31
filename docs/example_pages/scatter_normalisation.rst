@@ -19,11 +19,17 @@ subiterations, ``smoothing_fwhm_bins=3.0``, ``smooth_across_views=True``,
   (``ScatterCorrection(..., measured=measured)``).
 
 Requires SIMIND, SIRF, NumPy, Matplotlib and ``phantomgen``. See the
-:doc:`shared setup <index>` and :doc:`/normalisation`; allow about three hours
+:ref:`shared setup <shared-nema>` and :doc:`/normalisation`; allow about three hours
 after the shared expectation is cached.
 
-Download the script: :download:`plot_12_scatter_normalisation.py
-</examples/mc_scatter/plot_12_scatter_normalisation.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.mc_scatter.plot_12_scatter_normalisation
+
+Source: :download:`plot_12_scatter_normalisation.py </examples/mc_scatter/plot_12_scatter_normalisation.py>`.
 
 .. figure:: /_static/examples/scatter_normalisation/scale_scatter.png
    :alt: Scale factor and raw scatter sum across updates for the five normalisations

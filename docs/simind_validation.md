@@ -4,7 +4,7 @@ SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
 Projection corruption has been observed with certain V9 builds, including the
 macOS ARM64 V9.1 beta MPI executable dated 22 December 2026. Validate the
 installed executable and execution mode with the extended-source spatial check
-described in {doc}`testing` before quantitative use.
+described in {ref}`check-simind` before quantitative use.
 
 The release tables below cover SIMIND v8 on Linux.
 
@@ -35,9 +35,9 @@ Practical limitations:
   scaling at low histories.
 - SPECTUB scaling varies with source distribution; use a matching reference.
 - SPECTUB requires the attenuation-map orientation correction described in
-  Backends.
+  [Choose a backend](backends.rst).
 
-Run or update these checks as described in Testing.
+See {ref}`release-validation` to repeat the checks or update these tables.
 
 ## Validation results
 

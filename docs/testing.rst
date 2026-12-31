@@ -3,8 +3,15 @@
 Testing
 =======
 
+To check a new installation, start with :ref:`check-simind`. For recorded
+results and tolerances, see :doc:`simind_validation`.
+
 Tests carry markers for their dependencies; ``conftest.py`` skips a test when
 its dependency is missing.
+
+.. contents:: On this page
+   :local:
+   :depth: 1
 
 Test Markers
 ------------
@@ -81,8 +88,10 @@ Put SIMIND on ``PATH``, then run either profile:
     pytest tests/test_measured_geometry_simind.py -s
     SIMIND_A3_FULL_VALIDATION=1 pytest tests/test_measured_geometry_simind.py -s
 
-Feature validation
-------------------
+.. _check-simind:
+
+Check your SIMIND build
+-----------------------
 
 Before quantitative use, check the installed executable with an extended
 source. The following smoke test checks three separated axial bands in two
@@ -102,6 +111,11 @@ binary to additionally compare two split-projection ranks against serial.
     # Optional, with a matching MPI build and mpirun installed
     export SIMIND_MPI_BIN="/path/to/matching/simind_mpi"
     python -m pytest tests/validation/test_extended_source.py -v
+
+.. _release-validation:
+
+Run release validation
+----------------------
 
 ``tests/validation`` holds one module per feature. Each case runs a small
 SIMIND simulation, compares the result with a stated tolerance, and appends the

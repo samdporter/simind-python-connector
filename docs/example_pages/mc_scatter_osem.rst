@@ -3,12 +3,18 @@ Monte Carlo scatter correction in OSEM
 
 Compare uncorrected SIRF OSEM against OSEM with a SIMIND scatter estimate
 refreshed from the current image between passes. Requires SIMIND, SIRF, NumPy,
-Matplotlib and ``phantomgen``. See the :doc:`shared setup <index>` for the
+Matplotlib and ``phantomgen``. See the :ref:`shared setup <shared-nema>` for the
 phantom, acquisition geometry and shared expectation cache; once cached, this
 run takes about 32 minutes.
 
-Download the script: :download:`plot_11_mc_scatter_osem.py
-</examples/mc_scatter/plot_11_mc_scatter_osem.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.mc_scatter.plot_11_mc_scatter_osem
+
+Source: :download:`plot_11_mc_scatter_osem.py </examples/mc_scatter/plot_11_mc_scatter_osem.py>`.
 
 Setup
 -----

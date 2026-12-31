@@ -10,8 +10,14 @@ Requires the restricted data from :doc:`/datasets`, SIMIND with ``y90.isd``, SIR
 Matplotlib, ``pydicom`` and ``nibabel``. Allow about 11–18 minutes for the
 24-view list-mode spectrum simulation.
 
-Download the script: :download:`plot_17_y90_effective_energy.py
-</examples/real_data/plot_17_y90_effective_energy.py>`.
+Run from the :ref:`repository root <example-checkout>` so Python can find
+the shared helpers.
+
+.. code-block:: bash
+
+   python -m examples.real_data.plot_17_y90_effective_energy
+
+Source: :download:`plot_17_y90_effective_energy.py </examples/real_data/plot_17_y90_effective_energy.py>`.
 
 Simulation setup
 ----------------

@@ -1,12 +1,12 @@
-Backend and Adaptor Dependencies
-================================
+Choose a backend
+================
 
 Use ``SimindPythonConnector`` to run SIMIND directly from Python with NumPy
 arrays. Use an adaptor when you want native STIR, SIRF, or PyTomography inputs
-and outputs.
+and outputs. See :doc:`adaptors` for a workflow for each backend.
 
-Dependency Matrix
------------------
+Requirements
+------------
 
 .. list-table::
    :header-rows: 1
@@ -15,9 +15,7 @@ Dependency Matrix
    * - Component
      - Required dependency
    * - ``SimindPythonConnector``
-     - SIMIND executable (``$SIMIND_BIN`` / ``$SIMIND_MPI_BIN``, else
-       ``simind`` / ``simind_mpi`` on ``PATH``). No SIRF, STIR, or PyTomography
-       required.
+     - SIMIND executable. See :doc:`installation` for binary setup.
    * - ``StirSimindAdaptor``
      - STIR Python (``stir`` plus ``stir.extra``, with legacy ``stirextra`` as
        a fallback)
@@ -26,55 +24,38 @@ Dependency Matrix
    * - ``PyTomographySimindAdaptor``
      - ``torch``; ``pytomography`` is optional (without it, the adaptor builds
        the same projection layout from the core NumPy output)
-   * - ``simind_python_connector.recon``
-     - SIRF (``sirf.STIR``) and ``scipy``; ``cil`` is optional (required only
-       for ``recon.cil``)
+   * - Iterative corrections
+     - SIRF (``sirf.STIR``) for the SIRF OSEM and CIL workflows, ``scipy``
+       for scatter smoothing, and ``cil`` for the CIL workflow
 
-Input and Output Layouts
-------------------------
+The core connector and all three adaptors accept ``simind_version``. Match
+it to the installed binary and its ``smc_dir``. Check
+:ref:`simind-version-compatibility` before using v9.
 
-- **SIMIND / STIR / SIRF** images are ``(z, y, x)``; **PyTomography** object
-  tensors are ``(x, y, z)``.
-- ``SimindPythonConnector.run`` returns ``dict[str, ProjectionResult]`` with
-  ``(view, axial, bin)`` NumPy arrays. STIR and SIRF adaptors return native
-  ``ProjData`` and ``AcquisitionData`` objects (typically 4D
-  ``(tof, axial, view, bin)``). ``PyTomographySimindAdaptor`` returns
-  ``dict[str, torch.Tensor]`` with ``(view, bin, axial)`` tensors (axial
-  reversed).
+Input and output arrays
+-----------------------
 
-See :doc:`geometry` for start-angle conventions, header selection, and
-DICOM-to-PyTomography frame mapping.
+.. list-table::
+   :header-rows: 1
 
-SIMIND versions and component outputs
---------------------------------------
+   * - Interface
+     - Image axes
+     - Projection object and axes
+   * - Python
+     - ``(z, y, x)``
+     - NumPy array in ``ProjectionResult.projection``, ``(view, axial, bin)``
+   * - STIR or SIRF
+     - ``(z, y, x)``
+     - ``ProjData`` or ``AcquisitionData``, typically ``(tof, axial, view, bin)``
+   * - PyTomography
+     - ``(x, y, z)``
+     - PyTorch tensor, ``(view, bin, axial)`` with the axial axis reversed
 
-The Python, STIR and SIRF interfaces accept ``simind_version``. Set it to
-the installed major version and pair the binary with its own ``smc_dir``.
-See :ref:`simind-version-compatibility` for centring and execution limitations.
+See :doc:`geometry` for start angles, header selection and DICOM frame order.
+For code, see :doc:`adaptors` and :ref:`mpi-execution`.
 
-SCATTWIN defaults to ``CA=0`` and returns total output only. To request
-components through either adaptor, set the switch before running.
-
-.. code-block:: python
-
-   adaptor.add_runtime_switch("CA", 2)
-   outputs = adaptor.run()
-   primary = adaptor.get_primary_output()
-   scatter = adaptor.get_scatter_output()
-
-For order-0 windows, the connector derives a missing primary or scatter
-component when the required native component is available. Native CA outputs
-vary by SIMIND version. Getters raise ``KeyError`` when the requested output
-is unavailable. See :doc:`usage` for CA settings and MPI configuration.
-
-MPI uses a separate matching ``simind_mpi`` executable and ``mpirun``. With
-``set_mpi(processes, split_projections=True)``, the number of views must be
-divisible by the process count. PENETRATE is not supported in this mode.
-Without splitting, a fixed ``RR`` is rejected for multiple processes because
-it can duplicate histories. Use ``set_mpi(None)`` for serial execution.
-
-Reconstructing with STIR or SIRF SPECTUB
-----------------------------------------
+Orient attenuation maps for SPECTUB
+-----------------------------------
 
 STIR's ``SPECTUB`` projector (up to at least STIR 6.4) mirrors ``x`` relative
 to the attenuation map (`UCL/STIR#452 <https://github.com/UCL/STIR/issues/452>`_).
