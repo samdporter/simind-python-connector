@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Y-90 uses SIMIND's own `y90.isd` instead of packaged spectra. **Y-90 counts
   change:** 35–45% fewer counts at 120–250 keV with medium- and high-energy
   collimators.
-- Y-90 emission distances are calculated instead of taken from `y90.cpd`.
+- The package calculates Y-90 emission distances.
 - `y90.configure_y90_simind` now sets the whole simulation and is the only function
   in `y90`.
 - `physics` accepts SIMIND isotope files by name, such as `"fr221"`.

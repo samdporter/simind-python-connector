@@ -19,7 +19,6 @@ class IsotopeSpectrum:
     yields: np.ndarray
     continuous: bool
     continuous_scale: float | None
-    bremsstrahlung: str | None
     half_life: float | None
 
     @property
@@ -64,7 +63,6 @@ def read_isotope_spectrum(path):
         yields=yields,
         continuous="continuous" in header,
         continuous_scale=scale,
-        bremsstrahlung=header.get("bremsstrahlung"),
         half_life=float(header["halflife"]) if "halflife" in header else None,
     )
 
