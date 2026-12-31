@@ -1,6 +1,6 @@
 """Joint Tc-99m/I-123 spectral unmixing with fixed and refreshed scatter.
 
-Run from the repository root with ``python -m examples.cil.plot_18_spectral_unmixing
+Run from the repository root with ``python -m examples.cil.plot_16_spectral_unmixing
 --smoke``. The smoke run uses six views and one scatter refresh. The full mode
 uses 60 views and saves each requested seed in its own output directory.
 """

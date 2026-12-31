@@ -13,12 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attenuate strongly oblique photons (septal penetration, collimator scatter)
   wrongly away from their 0 degree view; this runs each view there with rotated
   maps. `run()` warns when this applies and the option is off.
-- Add the SIRF/CIL Tc-99m/I-123 joint spectral reconstruction example with
-  response calibration and fixed, known, and refreshed scatter comparisons. Its
+- Add the SIRF/CIL Tc-99m/I-123 joint spectral reconstruction example
+  (`examples/cil/plot_16_spectral_unmixing.py`, renamed from
+  `plot_18_spectral_unmixing.py` so it no longer collides with
+  `examples/real_data/plot_18_dual_isotope_cardiac.py`) with response
+  calibration and fixed, known, and refreshed scatter comparisons. Its
   recorded 60-view rods figures are illustrative output from one Monte Carlo
   realization (seed 42): separate monoenergetic, unit-yield parent runs are
   summed before Poisson sampling, and no collimator resolution model is used.
   They are not quantitative validation or a performance benchmark.
+- Add `simind_python_connector.contrib` with `RelativeDirectionalDifferencePrior`,
+  `ESKPreconditioner`, `MultiWindowScatterCallback`, and `DualWindowCallback`
+  for CT-guided prior regularization, preconditioned primal-dual updates, and
+  multi-window scatter refresh.
+- Set `backscatter_thickness: 8.0` cm (Index 11, OpenGATE Discovery 670 model)
+  in `Discovery670.yaml`.
 - Reject duplicate output keys, invalid multi-component activity maps, and
   mismatched projection shapes. Require positive effective activity per
   component and an even, positive number of opposite transport directions.

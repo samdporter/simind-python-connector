@@ -14,14 +14,14 @@ simulations are summed before Poisson sampling; it does not simulate both
 isotopes in one SIMIND run. These choices limit how the results transfer to
 clinical spectra and scanner response. The script is configured for SIMIND v8.
 
-Download the script: :download:`plot_18_spectral_unmixing.py
-</examples/cil/plot_18_spectral_unmixing.py>`.
+Download the script: :download:`plot_16_spectral_unmixing.py
+</examples/cil/plot_16_spectral_unmixing.py>`.
 
 The script imports two local example helpers. For a repository-root run, keep
 these files at the shown paths:
 
-- :download:`examples/cil/plot_18_spectral_unmixing.py
-  </examples/cil/plot_18_spectral_unmixing.py>`
+- :download:`examples/cil/plot_16_spectral_unmixing.py
+  </examples/cil/plot_16_spectral_unmixing.py>`
 - :download:`examples/_spectral.py </examples/_spectral.py>`
 - :download:`examples/_spectral_evaluation.py
   </examples/_spectral_evaluation.py>`
@@ -50,12 +50,12 @@ smoke mode with:
 
 .. code-block:: bash
 
-   python -m examples.cil.plot_18_spectral_unmixing --smoke
+   python -m examples.cil.plot_16_spectral_unmixing --smoke
 
 The full 60-view run, with ten Poisson seeds, is:
 
 .. code-block:: bash
 
-   python -m examples.cil.plot_18_spectral_unmixing --phantom rods --scatter all --seeds 10
+   python -m examples.cil.plot_16_spectral_unmixing --phantom rods --scatter all --seeds 10
 
 Set ``SIMIND_EXAMPLES_OUTPUT`` to choose the output directory.

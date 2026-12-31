@@ -193,7 +193,7 @@ def test_scatter_refresh_seeds_are_unique_across_ten_repeats_and_bounded():
 def test_sirf_uncached_projector_adjoint_is_numerically_correct(tmp_path):
     import sirf.STIR as sirf
 
-    from examples.cil.plot_18_spectral_unmixing import _sirf_operators
+    from examples.cil.plot_16_spectral_unmixing import _sirf_operators
     from simind_python_connector.builders import STIRSPECTAcquisitionDataBuilder
 
     sirf.AcquisitionData.set_storage_scheme("memory")
@@ -230,7 +230,7 @@ def test_sirf_uncached_projector_adjoint_is_numerically_correct(tmp_path):
 @pytest.mark.integration
 def test_spectral_gallery_smoke(tmp_path, monkeypatch):
     """Exercise the actual CLI when SIMIND, SIRF and CIL are installed."""
-    from examples.cil.plot_18_spectral_unmixing import main
+    from examples.cil.plot_16_spectral_unmixing import main
 
     monkeypatch.setenv("SIMIND_EXAMPLES_OUTPUT", str(tmp_path))
     run_dir = main(["--smoke", "--phantom", "rods", "--scatter", "all", "--seed", "42"])

@@ -51,6 +51,7 @@ def test_adaptor_examples_import_only_their_backend(name: str, backend: str):
         ("mc_scatter/plot_13_residual_correction.py", "sirf"),
         ("cil/plot_14_cil_scatter.py", "sirf"),
         ("cil/plot_15_cil_rdp_svrg.py", "sirf"),
+        ("cil/plot_16_spectral_unmixing.py", "sirf"),
         ("real_data/plot_17_y90_effective_energy.py", "sirf"),
     ],
 )

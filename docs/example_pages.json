@@ -130,7 +130,7 @@
    ]
   },
   "example_pages/spectral_unmixing": {
-   "source": "examples/cil/plot_18_spectral_unmixing.py",
+   "source": "examples/cil/plot_16_spectral_unmixing.py",
    "figures": [
     "_static/examples/spectral_unmixing/matched_reconstructions.png",
     "_static/examples/spectral_unmixing/matched_detector_views.png"
