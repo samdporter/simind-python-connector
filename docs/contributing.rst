@@ -43,9 +43,20 @@ The script updates the eight version surfaces: ``pyproject.toml``, ``uv.lock``,
 ``simind_python_connector/__init__.py``, and ``docs/conf.py``. It does not
 commit, tag, push, or publish.
 
-Review the complete diff and working tree. Commit implementation and test
-changes separately from release metadata. Stage only the eight version
-surfaces, inspect the staged diff, then commit the metadata. Tag and push the
-release commit, and publish the GitHub release from that tag; publishing starts
-the workflow that builds the tagged docs, runs tests, checks the version, and
-uploads the package to PyPI. Pushing a tag alone does not publish to PyPI.
+Implementation or test corrections are committed separately, before the release
+metadata. Check that nothing else is staged, stage only the eight version
+surfaces, review them, then commit:
+
+.. code-block:: bash
+
+    git status
+    git diff --cached
+    git add pyproject.toml uv.lock CHANGELOG.md docs/changelog.rst \
+        CITATION.cff .zenodo.json simind_python_connector/__init__.py docs/conf.py
+    git diff --cached
+    git commit -m "chore: release X.Y.Z"
+
+Tag and push the release commit, and publish the GitHub release from that tag.
+Publishing starts the workflow that builds the tagged docs, runs tests, checks
+the version, and uploads the package to PyPI. Pushing a tag alone does not
+publish to PyPI.
