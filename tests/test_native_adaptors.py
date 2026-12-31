@@ -148,6 +148,12 @@ _CASES = [
 ]
 
 
+def _use_packaged_material_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep offline ground-truth tests independent of Docker SIMIND placeholders."""
+    for variable in ("SMC_DIR", "SIMIND_SMC_DIR", "SIMIND_DATA_DIR", "SIMIND_ROOT"):
+        monkeypatch.delenv(variable, raising=False)
+
+
 def _make_adaptor(cls, tmp_path: Path, **kwargs):
     return cls(
         config_source=get("AnyScan.yaml"),
@@ -920,6 +926,7 @@ def test_phantom_and_source_together_are_rejected(
 
 @pytest.mark.parametrize("cls, patch, image_cls", _CASES)
 def test_ground_truth_of_a_voxel_phantom(cls, patch, image_cls, tmp_path, monkeypatch):
+    _use_packaged_material_fallback(monkeypatch)
     patch(monkeypatch)
     adaptor = _make_adaptor(cls, tmp_path)
     activity = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
@@ -939,6 +946,7 @@ def test_ground_truth_of_a_voxel_phantom(cls, patch, image_cls, tmp_path, monkey
 
 @pytest.mark.parametrize("cls, patch, image_cls", _CASES)
 def test_ground_truth_energy_kev_override(cls, patch, image_cls, tmp_path, monkeypatch):
+    _use_packaged_material_fallback(monkeypatch)
     patch(monkeypatch)
     adaptor = _make_adaptor(cls, tmp_path)
     adaptor.add_config_value(1, -1.0)
@@ -958,6 +966,7 @@ def test_ground_truth_energy_kev_override(cls, patch, image_cls, tmp_path, monke
 def test_ground_truth_warns_when_index_one_is_an_isotope_placeholder(
     cls, patch, image_cls, tmp_path, monkeypatch, caplog
 ):
+    _use_packaged_material_fallback(monkeypatch)
     patch(monkeypatch)
     adaptor = _make_adaptor(cls, tmp_path)
     adaptor.add_config_value(1, -1.0)
@@ -982,6 +991,7 @@ def test_ground_truth_warns_when_index_one_is_an_isotope_placeholder(
 def test_ground_truth_of_an_analytic_phantom(
     cls, patch, image_cls, tmp_path, monkeypatch
 ):
+    _use_packaged_material_fallback(monkeypatch)
     patch(monkeypatch)
     adaptor = _make_adaptor(cls, tmp_path)
     adaptor.set_phantom(AnalyticPhantom(Box((0.4, 0.4, 0.4)), Box((0.8, 0.8, 0.8))))
@@ -998,6 +1008,7 @@ def test_ground_truth_of_an_analytic_phantom(
 def test_ground_truth_of_a_library_phantom_needs_its_own_run(
     cls, patch, image_cls, tmp_path, monkeypatch
 ):
+    _use_packaged_material_fallback(monkeypatch)
     patch(monkeypatch)
     adaptor = _make_adaptor(cls, tmp_path)
     adaptor.set_phantom(LibraryPhantom.ZUBAL_TORSO)
