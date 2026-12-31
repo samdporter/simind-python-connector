@@ -537,7 +537,8 @@ class SimulationConfig:
             "shift_source_z": "Shift of source in z-direction (cm)",
             "photon_direction": "Photon direction code (2=isotropic typical)",
             "emitted_photons_per_decay": (
-                "Number of photons emitted per decay (ignored with .isd spectrum files)"
+                "Number of photons emitted per decay (ignored when Index 1 < 0 "
+                "selects SIMIND spectrum mode)"
             ),
             "source_activity": "Source activity in MBq",
             "number_photon_histories": (
@@ -922,8 +923,17 @@ class SimulationConfig:
         photon_energy = self._optional_value("photon_energy")
         if photon_energy is None:
             warnings.append("Cannot validate photon energy: not present")
-        elif abs(photon_energy) < 10 or abs(photon_energy) > 1000:
-            warnings.append("Photon energy outside typical range (10-1000 keV)")
+        else:
+            try:
+                valid_photon_energy = not isinstance(
+                    photon_energy, (bool, np.bool_)
+                ) and math.isfinite(float(photon_energy))
+            except (TypeError, ValueError, OverflowError):
+                valid_photon_energy = False
+            if not valid_photon_energy:
+                warnings.append("Photon energy must be a finite number")
+            elif abs(float(photon_energy)) < 10 or abs(float(photon_energy)) > 1000:
+                warnings.append("|photon_energy| outside typical range (10-1000 keV)")
 
         # Energy window validation
         upper_window = self._optional_value("upper_window_threshold")

@@ -423,7 +423,7 @@ def test_validate_parameters_accepts_negative_isotope_photon_energy(energy, caps
 
     output = capsys.readouterr().out
     assert result is True
-    assert "Photon energy outside typical range (10-1000 keV)" not in output
+    assert "|photon_energy| outside typical range (10-1000 keV)" not in output
 
 
 @pytest.mark.parametrize("energy", [-1500.0, -1.0, 0.0, 5.0, 1500.0])
@@ -435,7 +435,7 @@ def test_validate_parameters_warns_for_out_of_range_photon_energy(energy, capsys
 
     output = capsys.readouterr().out
     assert result is False
-    assert "Photon energy outside typical range (10-1000 keV)" in output
+    assert "|photon_energy| outside typical range (10-1000 keV)" in output
 
 
 def test_runtime_switches_fi_description_mentions_isd():

@@ -29,10 +29,9 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 - Pin Docker base images; reject significant density or source-weight loss
   during voxel rotation.
 - Validate additive correction floors as finite values.
-- Add ``run(rotate_views=True)`` to simulate each voxel-phantom view at SIMIND's
-  zero-degree view, working around incorrect oblique-photon attenuation in
-  SIMIND 8 and 9.1 beta. ``run()`` warns when the workaround applies but is off.
-  The STIR and SIRF adaptors and ``SimindProjector`` accept it too.
+- Let ``physics.configure_simind_spectrum`` accept isotope names, external
+  ``.isd`` files, and ``EmissionSpectrum`` values; select a ground-truth
+  attenuation energy explicitly when Index 1 is a placeholder.
 
 2.3.0 - 2026-12-24
 ------------------

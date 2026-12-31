@@ -929,7 +929,8 @@ def test_ground_truth_of_a_voxel_phantom(cls, patch, image_cls, tmp_path, monkey
     truth_activity, truth_mu = adaptor.get_ground_truth(image_cls(np.zeros((2, 3, 4))))
 
     np.testing.assert_array_equal(truth_activity.as_array(), activity)
-    np.testing.assert_allclose(truth_mu.as_array(), 1.5 * _MU_WATER, rtol=1e-6)
+    mu_per_density = float(get_attenuation_coefficient("bone", 150.0)) / 1.85
+    np.testing.assert_allclose(truth_mu.as_array(), 1.5 * mu_per_density, rtol=1e-6)
     with pytest.raises(ValueError, match="grid"):
         adaptor.get_ground_truth(image_cls(np.zeros((2, 3, 5))))
     with pytest.raises(ValueError, match="grid"):
@@ -947,10 +948,34 @@ def test_ground_truth_energy_kev_override(cls, patch, image_cls, tmp_path, monke
     template = image_cls(np.zeros((2, 3, 4)))
 
     _, truth_mu = adaptor.get_ground_truth(template, energy_kev=208.0)
-    expected = 1.5 * float(get_attenuation_coefficient("water", 208.0))
+    expected = 1.5 * float(get_attenuation_coefficient("bone", 208.0)) / 1.85
     np.testing.assert_allclose(truth_mu.as_array(), expected, rtol=1e-6)
     with pytest.raises(ValueError, match="energy_kev"):
         adaptor.get_ground_truth(template, energy_kev=0.0)
+
+
+@pytest.mark.parametrize("cls, patch, image_cls", _CASES)
+def test_ground_truth_warns_when_index_one_is_an_isotope_placeholder(
+    cls, patch, image_cls, tmp_path, monkeypatch, caplog
+):
+    patch(monkeypatch)
+    adaptor = _make_adaptor(cls, tmp_path)
+    adaptor.add_config_value(1, -1.0)
+    activity = np.ones((2, 3, 4), dtype=np.float32)
+    density = np.full((2, 3, 4), 1.5, dtype=np.float32)
+    adaptor.set_phantom(VoxelPhantom(activity, density, (4.0, 4.0, 4.0)))
+    template = image_cls(np.zeros((2, 3, 4)))
+
+    with caplog.at_level("WARNING"):
+        adaptor.get_ground_truth(template)
+
+    assert "abs(Index 1) = 1 keV" in caplog.text
+    assert "Pass energy_kev" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        adaptor.get_ground_truth(template, energy_kev=140.0)
+    assert "get_ground_truth is using" not in caplog.text
 
 
 @pytest.mark.parametrize("cls, patch, image_cls", _CASES)
@@ -1655,6 +1680,7 @@ def test_pytomography_adaptor_dummy_looks_up_prefix_h00(tmp_path, monkeypatch):
     tensor = pytomography_mod.torch.from_numpy(np.ones((2, 3, 4), dtype=np.float32))
     adaptor.set_source(tensor)
     adaptor.set_mu_map(tensor)
+    adaptor.set_energy_windows([190.0, 390.0], [240.0, 480.0], [0, 2])
     h00 = tmp_path / "case01.h00"
     h00.write_text("header")
     result = ProjectionResult(
@@ -1673,3 +1699,5 @@ def test_pytomography_adaptor_dummy_looks_up_prefix_h00(tmp_path, monkeypatch):
     assert seen == [str(h00)]
     assert adaptor.get_output_header_path("case01") == h00.resolve()
     assert "case01" in outputs
+    assert adaptor.get_config().get_value(20) == 480.0
+    assert adaptor.get_config().get_value(21) == 190.0

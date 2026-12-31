@@ -348,12 +348,38 @@ def load_isd_spectrum(path: str | Path, *, name: str | None = None) -> EmissionS
     """Read numeric energy/yield rows from a local SIMIND ISD file.
 
     This is for inspecting and running an installed isotope spectrum; callers
-    should leave the source file in its SIMIND installation directory.
+    should leave the source file in its SIMIND installation directory. A
+    ``CONTINUOUS`` header records the bin width in keV; each row's yield is
+    treated as mass uniformly distributed over ``[energy, energy + width)``.
     """
     source_path = Path(path)
     energies: list[float] = []
     yields: list[float] = []
+    bin_width_kev: float | None = None
     for line in source_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.casefold().startswith("continuous"):
+            if "=" not in line:
+                raise ValueError(
+                    f"{source_path}: CONTINUOUS must include a finite positive width"
+                )
+            key, value = line.split("=", 1)
+            if key.strip().casefold() == "continuous":
+                if bin_width_kev is not None:
+                    raise ValueError(f"{source_path}: duplicate CONTINUOUS header")
+                try:
+                    bin_width_kev = float(value.strip())
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{source_path}: CONTINUOUS must be a finite positive width"
+                    ) from exc
+                if not np.isfinite(bin_width_kev) or bin_width_kev <= 0:
+                    raise ValueError(
+                        f"{source_path}: CONTINUOUS must be a finite positive width"
+                    )
+                continue
         fields = line.split()
         if len(fields) < 2:
             continue
@@ -371,7 +397,7 @@ def load_isd_spectrum(path: str | Path, *, name: str | None = None) -> EmissionS
         name=name or source_path.stem,
         energies_kev=np.asarray(energies, dtype=np.float64),
         yields_per_decay=np.asarray(yields, dtype=np.float64),
-        bin_width_kev=None,
+        bin_width_kev=bin_width_kev,
     )
 
 
@@ -397,10 +423,28 @@ def reference_energy_kev(spectrum: EmissionSpectrum) -> float:
 def spectrum_yield_in_window(
     spectrum: EmissionSpectrum, low_kev: float, high_kev: float
 ) -> float:
-    """Sum spectrum yield between inclusive energy-window edges."""
+    """Return yield in a window, integrating continuous bins by overlap.
+
+    Continuous rows carry per-bin yield over ``[energy, energy + width)``.
+    Their contribution is proportional to the fraction of that interval inside
+    the requested window, assuming uniform yield within each bin. Discrete
+    emissions remain point energies and both window edges are inclusive.
+    """
     low, high = float(low_kev), float(high_kev)
     if not np.isfinite(low + high) or low < 0 or high <= low:
         raise ValueError("energy window must have finite bounds with 0 <= low < high")
+    if spectrum.bin_width_kev is not None:
+        width = float(spectrum.bin_width_kev)
+        if not np.isfinite(width) or width <= 0:
+            raise ValueError(
+                "continuous spectrum bin width must be finite and positive"
+            )
+        overlaps = np.maximum(
+            0.0,
+            np.minimum(spectrum.energies_kev + width, high)
+            - np.maximum(spectrum.energies_kev, low),
+        )
+        return float(np.dot(spectrum.yields_per_decay, overlaps / width))
     selected = (spectrum.energies_kev >= low) & (spectrum.energies_kev <= high)
     return float(spectrum.yields_per_decay[selected].sum())
 

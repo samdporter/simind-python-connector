@@ -57,6 +57,7 @@ from simind_python_connector.utils.interfile import (
 from simind_python_connector.utils.simind_utils import (
     create_window_file,
     validate_energy_window_prefix,
+    validate_energy_windows,
 )
 
 
@@ -703,12 +704,20 @@ class SimindPythonConnector(BaseConnector):
                 f"mu_map_type must be one of {', '.join(_MU_MAP_TYPES)}, "
                 f"got {mu_map_type!r}"
             )
-        if mu_map_energy_kev is not None and not (
-            math.isfinite(float(mu_map_energy_kev)) and float(mu_map_energy_kev) > 0
-        ):
-            raise ValueError(
-                f"mu_map_energy_kev must be > 0, got {mu_map_energy_kev!r}"
-            )
+        if mu_map_energy_kev is not None:
+            try:
+                valid_mu_map_energy = (
+                    not isinstance(mu_map_energy_kev, (bool, np.bool_))
+                    and math.isfinite(float(mu_map_energy_kev))
+                    and float(mu_map_energy_kev) > 0
+                )
+            except (TypeError, ValueError, OverflowError):
+                valid_mu_map_energy = False
+            if not valid_mu_map_energy:
+                raise ValueError(
+                    f"mu_map_energy_kev must be > 0 and finite, got "
+                    f"{mu_map_energy_kev!r}"
+                )
 
         source_array = np.asarray(source, dtype=np.float32)
         mu_map_array = np.asarray(mu_map, dtype=np.float32)
@@ -866,24 +875,41 @@ class SimindPythonConnector(BaseConnector):
         density_u16 = np.clip(np.round(density), 0, np.iinfo(np.int16).max).astype(
             np.uint16
         )
+        positive_mu = mu_map_array > 0
+        positive_mu_count = int(np.count_nonzero(positive_mu))
+        underflow_count = int(np.count_nonzero(positive_mu & (density_u16 == 0)))
+        underflow_fraction = (
+            underflow_count / positive_mu_count if positive_mu_count else 0.0
+        )
         if (
             cfg.get_flag(11)
             and mu_map_type == "attenuation"
-            and float(mu_map_array.max()) > 0
-            and int(density_u16.max()) == 0
+            and underflow_fraction > 0.5
         ):
             effective_energy = (
                 float(mu_map_energy_kev)
                 if mu_map_energy_kev is not None
                 else abs(float(cfg.get_value("photon_energy")))
             )
-            self.logger.warning(
-                "Non-zero attenuation map converted at %.3g keV rounded to an "
-                "all-zero density map; check Index 1 (photon_energy), pass "
-                "mu_map_energy_kev explicitly, or supply mu_map_type='density' "
-                "or 'hu'",
-                effective_energy,
-            )
+            if underflow_count == positive_mu_count:
+                self.logger.warning(
+                    "Non-zero attenuation map converted at %.3g keV rounded to an "
+                    "all-zero density map; check Index 1 (photon_energy), pass "
+                    "mu_map_energy_kev explicitly, or supply mu_map_type='density' "
+                    "or 'hu'",
+                    effective_energy,
+                )
+            else:
+                self.logger.warning(
+                    "%.1f%% of positive attenuation voxels converted at %.3g keV "
+                    "rounded to zero density (%d/%d voxels); check Index 1 "
+                    "(photon_energy), pass mu_map_energy_kev explicitly, or supply "
+                    "mu_map_type='density' or 'hu'",
+                    100.0 * underflow_fraction,
+                    effective_energy,
+                    underflow_count,
+                    positive_mu_count,
+                )
         dns_prefix = f"{self.output_prefix}_dns"
         density_path = self.output_dir / f"{dns_prefix}.dmi"
         density_u16.tofile(density_path)
@@ -1108,9 +1134,10 @@ class SimindPythonConnector(BaseConnector):
     ) -> None:
         """Write the connector-owned window file selected by a later run().
 
-        The file is used automatically when the run has no explicit ``FW``
-        switch; an explicit ``FW`` still takes precedence. Selection happens in
-        run(), so changing ``output_prefix`` afterwards is rejected there.
+        A SCATTWIN run uses the file automatically when it has no explicit
+        ``FW`` switch; an explicit ``FW`` still takes precedence. Selection
+        happens in run(), so changing ``output_prefix`` afterwards is rejected
+        there.
         """
         self._validate_output_prefix(self.output_prefix)
         validate_energy_window_prefix(self.output_prefix)
@@ -1122,6 +1149,16 @@ class SimindPythonConnector(BaseConnector):
             output_filename=str(window_path),
         )
         self._window_file_path = window_path
+        if self._config_scoring_routine() is ScoringRoutine.DUMMY:
+            lower, upper, _ = validate_energy_windows(
+                lower_bounds, upper_bounds, scatter_orders
+            )
+            self.config.set_value(20, max(upper))
+            self.config.set_value(21, min(lower))
+
+    def clear_energy_windows(self) -> None:
+        """Stop selecting a window file previously written by this connector."""
+        self._window_file_path = None
 
     def _validate_runtime_operator(
         self,
@@ -1694,15 +1731,19 @@ class SimindPythonConnector(BaseConnector):
     def get_config(self) -> SimulationConfig:
         return self.config
 
+    def get_scoring_routine(self) -> ScoringRoutine:
+        """Return the scoring routine configured for this connector."""
+        return self._config_scoring_routine()
+
     _OUTPUT_SUFFIXES = {".h00", ".hs", ".a00", ".s", ".win"}
 
     def _window_file_for_run(self, switches: dict) -> Optional[Path]:
         """Select a window file from the run-local switches, if any.
 
-        An explicit ``FW`` wins. Otherwise the file this instance last wrote
-        with set_energy_windows() is selected only while it still belongs to
-        the current output directory. An existing default-named scattwin.win
-        is never selected implicitly.
+        An explicit ``FW`` wins. Otherwise a SCATTWIN run may select the file
+        this instance last wrote with set_energy_windows(), while it still
+        belongs to the current output directory. An existing default-named
+        scattwin.win is never selected implicitly.
         """
         fw = switches.get("FW")
         if fw:
@@ -1728,7 +1769,12 @@ class SimindPythonConnector(BaseConnector):
         selection is refused for SCATTWIN so the engine cannot silently reuse
         it, while other routines leave such a file untouched and unselected.
         """
-        window_file = self._window_file_for_run(run_switches.switches)
+        explicit_fw = bool(run_switches.switches.get("FW"))
+        window_file = (
+            self._window_file_for_run(run_switches.switches)
+            if explicit_fw or routine is ScoringRoutine.SCATTWIN
+            else None
+        )
         if window_file is not None and not run_switches.switches.get("FW"):
             run_switches.set_switch("FW", self.output_prefix)
 

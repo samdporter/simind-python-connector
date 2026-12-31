@@ -26,6 +26,8 @@ def get_attenuation_coefficient(material, energy_kev, file_path=None):
     Returns:
         float: Linear attenuation coefficient in cm^-1
     """
+    if isinstance(energy_kev, (bool, np.bool_)):
+        raise ValueError(f"energy_kev must be finite and > 0, got {energy_kev!r}")
     try:
         energy = float(energy_kev)
     except (TypeError, ValueError) as exc:

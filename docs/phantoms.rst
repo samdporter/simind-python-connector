@@ -128,10 +128,21 @@ images with ``mu`` in cm\ :sup:`-1` at ``abs(Index 1)``:
      - ``mu`` (cm\ :sup:`-1` at ``abs(Index 1)``)
    * - ``VoxelPhantom``
      - ``activity_mbq`` (template grid must match within ``1e-3`` mm)
-     - ``density_g_cm3 * mu_water``
+     - SIMIND Main9/Main10 assignment using its configured materials and
+       density threshold
    * - ``AnalyticPhantom``
      - relative weights from ``voxelise`` (not MBq/voxel)
-     - ``mu_water`` inside attenuator
+     - configured Main9 material inside attenuator
    * - ``LibraryPhantom``
      - ``None`` (not available)
-     - SIMIND's aligned density ``* mu_water`` on SIMIND's grid (after ``run()``)
+     - SIMIND's aligned map on its grid (after ``run()``); field 22 must select
+       density (mode 1) or direct attenuation (mode 3)
+
+For voxel and analytic phantoms, ground-truth attenuation follows the active
+SIMIND ``.cr4``/``.cr5`` material tables when available. Voxel density selects
+Main10 only when it is strictly greater than ``simind.ini`` field 21; otherwise
+it selects Main9. Runtime ``/X1`` and ``/X2`` overrides are honored for the
+most recent successful run. With no SIMIND material tables available, the
+packaged XCOM tables support water and bone. Library phantom mode 3 contains
+attenuation at the run energy and cannot be converted to another energy; pass
+that same energy or omit ``energy_kev``.

@@ -151,6 +151,17 @@ class PyTomographySimindAdaptor(BaseConnector):
             lower_bounds, upper_bounds, scatter_orders
         )
 
+    def clear_energy_windows(self) -> None:
+        """Clear configured energy windows and their connector-owned selection."""
+        self._energy_windows = None
+        self.python_connector.clear_energy_windows()
+
+    def get_scoring_routine(self) -> ScoringRoutine:
+        """Return the scoring routine run() will use for voxel inputs."""
+        if self._scoring_routine is not None:
+            return self._scoring_routine
+        return self.python_connector.get_scoring_routine()
+
     def add_config_value(self, index: int, value: Any) -> None:
         self.python_connector.add_config_value(index, value)
 

@@ -43,9 +43,9 @@ The script updates the eight version surfaces: ``pyproject.toml``, ``uv.lock``,
 ``simind_python_connector/__init__.py``, and ``docs/conf.py``. It does not
 commit, tag, push, or publish.
 
-Implementation or test corrections are committed separately, before the release
-metadata. Check that nothing else is staged, stage only the eight version
-surfaces, review them, then commit:
+Review the complete diff and working tree. Implementation or test corrections are committed
+separately, before the release metadata. Check that nothing else is staged,
+stage only the eight version surfaces, review them, then commit:
 
 .. code-block:: bash
 
@@ -53,6 +53,7 @@ surfaces, review them, then commit:
     git diff --cached
     git add pyproject.toml uv.lock CHANGELOG.md docs/changelog.rst \
         CITATION.cff .zenodo.json simind_python_connector/__init__.py docs/conf.py
+    git diff --cached --stat
     git diff --cached
     git commit -m "chore: release X.Y.Z"
 

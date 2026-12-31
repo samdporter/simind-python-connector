@@ -11,6 +11,7 @@ from simind_python_connector import (
     physics,
     y90,
 )
+from simind_python_connector.connectors.stir_adaptor import StirSimindAdaptor
 from simind_python_connector.core.types import ScoringRoutine
 
 
@@ -31,6 +32,243 @@ def connector(tmp_path):
     return SimindPythonConnector(
         configs.get("Example.yaml"), tmp_path, "test", quantization_scale=1.0
     )
+
+
+def _native_adaptor_with_routine_override(connector, routine):
+    adaptor = object.__new__(StirSimindAdaptor)
+    adaptor.python_connector = connector
+    adaptor._scoring_routine = routine
+    adaptor._phantom = None
+    adaptor._source = None
+    adaptor._mu_map = None
+    adaptor._time_per_projection_s = 1.0
+    adaptor._outputs = None
+    adaptor._pending_spectrum_windows = None
+    return adaptor
+
+
+def test_spectrum_windows_before_native_phantom_use_phantom_routine(connector):
+    from simind_python_connector.phantoms import AnalyticPhantom, Box
+
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.PENETRATE)
+
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0, 390.0],
+        window_high_kev=[240.0, 480.0],
+        scatter_orders=[0, 2],
+    )
+
+    assert not (connector.output_dir / "test.win").exists()
+    adaptor.set_phantom(AnalyticPhantom(Box((1.0, 1.0, 1.0))))
+
+    assert (connector.output_dir / "test.win").is_file()
+    assert connector._window_file_path == connector.output_dir / "test.win"
+    assert adaptor._pending_spectrum_windows is None
+
+
+def test_deferred_spectrum_validation_is_atomic_for_eventual_penetrate(connector):
+    from simind_python_connector.phantoms import AnalyticPhantom, Box
+
+    connector.add_config_value(84, ScoringRoutine.PENETRATE.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.SCATTWIN)
+    original_20 = connector.config.get_value(20)
+    original_21 = connector.config.get_value(21)
+
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0],
+        window_high_kev=[240.0],
+        scatter_orders=[2],
+    )
+
+    with pytest.raises(ValueError, match="scatter_orders.*PENETRATE"):
+        adaptor.set_phantom(AnalyticPhantom(Box((1.0, 1.0, 1.0))))
+
+    assert adaptor._phantom is None
+    assert adaptor._pending_spectrum_windows is not None
+    assert connector._window_file_path is None
+    assert not (connector.output_dir / "test.win").exists()
+    assert connector.config.get_value(20) == original_20
+    assert connector.config.get_value(21) == original_21
+
+
+def test_direct_energy_windows_cancel_deferred_spectrum_request(connector):
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.PENETRATE)
+    physics.configure_simind_spectrum(
+        adaptor, "fr221", window_low_kev=[190.0], window_high_kev=[240.0]
+    )
+
+    adaptor.set_energy_windows([200.0], [230.0], [1])
+
+    assert adaptor._pending_spectrum_windows is None
+    assert connector._window_file_path == connector.output_dir / "test.win"
+
+
+def test_spectrum_windows_after_native_phantom_use_configured_penetrate(connector):
+    from simind_python_connector.phantoms import AnalyticPhantom, Box
+
+    connector.add_config_value(84, ScoringRoutine.PENETRATE.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.SCATTWIN)
+    adaptor.set_phantom(AnalyticPhantom(Box((1.0, 1.0, 1.0))))
+
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0],
+        window_high_kev=[240.0],
+    )
+
+    assert connector.config.get_value(20) == 240.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path is None
+    assert not (connector.output_dir / "test.win").exists()
+
+
+def test_reconfiguring_pending_spectrum_replaces_old_windows(connector):
+    from simind_python_connector.phantoms import AnalyticPhantom, Box
+
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.PENETRATE)
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0],
+        window_high_kev=[240.0],
+    )
+    original_pending = adaptor._pending_spectrum_windows
+    with pytest.raises(ValueError):
+        physics.configure_simind_spectrum(
+            adaptor,
+            "fr221",
+            window_low_kev=[190.0],
+            window_high_kev=[220.0, 240.0],
+        )
+    assert adaptor._pending_spectrum_windows == original_pending
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[200.0, 400.0],
+        window_high_kev=[230.0, 480.0],
+        scatter_orders=[1, 2],
+    )
+
+    adaptor.set_phantom(AnalyticPhantom(Box((1.0, 1.0, 1.0))))
+
+    assert connector._window_file_path == connector.output_dir / "test.win"
+    assert connector._window_file_path.is_file()
+    assert adaptor._pending_spectrum_windows is None
+
+
+def test_pending_spectrum_for_source_mu_uses_constructor_override(connector):
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.PENETRATE)
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0],
+        window_high_kev=[240.0],
+    )
+
+    adaptor._apply_pending_spectrum_windows(None)
+
+    assert connector.config.get_value(20) == 240.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path is None
+    assert adaptor._pending_spectrum_windows is None
+
+
+def test_source_mu_before_spectrum_keeps_override_validation_immediate(connector):
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.PENETRATE)
+    adaptor.set_source(object())
+    adaptor.set_mu_map(object())
+
+    with pytest.raises(ValueError, match="single energy window"):
+        physics.configure_simind_spectrum(
+            adaptor,
+            "fr221",
+            window_low_kev=[190.0, 390.0],
+            window_high_kev=[240.0, 480.0],
+        )
+
+    assert adaptor._pending_spectrum_windows is None
+    assert connector.runtime_switches.switches.get("FI") is None
+
+
+def test_dummy_override_defers_scattwin_windows_until_input_is_known(connector):
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    adaptor = _native_adaptor_with_routine_override(connector, ScoringRoutine.DUMMY)
+
+    physics.configure_simind_spectrum(
+        adaptor,
+        "fr221",
+        window_low_kev=[190.0, 390.0],
+        window_high_kev=[240.0, 480.0],
+        scatter_orders=[0, 2],
+    )
+
+    assert adaptor._pending_spectrum_windows is not None
+    assert connector._window_file_path is None
+    assert not (connector.output_dir / "test.win").exists()
+
+    adaptor._apply_pending_spectrum_windows(None)
+
+    assert adaptor._pending_spectrum_windows is None
+    assert connector.config.get_value(20) == 480.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path is None
+    assert not (connector.output_dir / "test.win").exists()
+
+
+def test_dummy_spectrum_uses_union_of_windows_and_clears_stale_selection(connector):
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    connector.set_energy_windows([100.0], [120.0], [0])
+    connector.add_config_value(84, ScoringRoutine.DUMMY.value)
+
+    physics.configure_simind_spectrum(
+        connector,
+        "fr221",
+        window_low_kev=[190.0, 390.0],
+        window_high_kev=[240.0, 480.0],
+        scatter_orders=[0, 2],
+    )
+
+    assert connector.config.get_value(20) == 480.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path is None
+    assert (connector.output_dir / "test.win").is_file()
+
+
+def test_dummy_spectrum_does_not_apply_window_file_prefix_limit(connector):
+    connector.output_prefix = "long_prefix_123456"
+    connector.add_config_value(84, ScoringRoutine.DUMMY.value)
+
+    physics.configure_simind_spectrum(
+        connector,
+        "fr221",
+        window_low_kev=[190.0],
+        window_high_kev=[240.0],
+    )
+
+    assert connector.config.get_value(20) == 240.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path is None
+    assert not (connector.output_dir / f"{connector.output_prefix}.win").exists()
+
+
+def test_core_set_energy_windows_sets_dummy_union_bounds(connector):
+    connector.add_config_value(84, ScoringRoutine.DUMMY.value)
+
+    connector.set_energy_windows([190.0, 390.0], [240.0, 480.0], [0, 2])
+
+    assert connector.config.get_value(20) == 480.0
+    assert connector.config.get_value(21) == 190.0
+    assert connector._window_file_path == connector.output_dir / "test.win"
 
 
 def _point(size=41):
@@ -103,6 +341,63 @@ def test_move_emission_conserves_in_water_for_any_direction_count(directions):
     assert emission.sum() == pytest.approx(1.0)
 
 
+@pytest.mark.unit
+def test_move_emission_accepts_cdf_plateaus_and_truncated_mass():
+    cdf = physics.RadialRangeCDF(np.array([0.0, 0.1, 0.2]), np.array([0.0, 0.0, 0.5]))
+    emission = physics.move_emission(
+        _point(11), np.ones((11,) * 3), (2.0, 2.0, 2.0), cdf
+    )
+    assert emission.sum() == pytest.approx(0.5)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("activity", "density", "voxel_size", "cdf", "message"),
+    [
+        (np.ones((3, 3)), np.ones((3, 3)), (1, 1, 1), None, "3D maps"),
+        (-np.ones((3, 3, 3)), np.ones((3, 3, 3)), (1, 1, 1), None, "3D maps"),
+        (np.ones((3, 3, 3)), np.full((3, 3, 3), np.nan), (1, 1, 1), None, "3D maps"),
+        (np.ones((3, 3, 3)), np.ones((3, 3, 3)), (1, 0, 1), None, "voxel_size_mm"),
+        (np.ones((3, 3, 3)), np.ones((3, 3, 3)), (1, np.inf, 1), None, "voxel_size_mm"),
+        (
+            np.ones((3, 3, 3)),
+            np.ones((3, 3, 3)),
+            (1, 1, 1),
+            physics.RadialRangeCDF([0.0, 0.1], [0.0, 1.1]),
+            "range CDF",
+        ),
+        (
+            np.ones((3, 3, 3)),
+            np.ones((3, 3, 3)),
+            (1, 1, 1),
+            physics.RadialRangeCDF([0.0, 0.1], [0.5, 1.0]),
+            "range CDF",
+        ),
+        (
+            np.ones((3, 3, 3)),
+            np.ones((3, 3, 3)),
+            (1, 1, 1),
+            physics.RadialRangeCDF([0.1, 0.0], [0.0, 1.0]),
+            "range CDF",
+        ),
+        (
+            np.ones((3, 3, 3)),
+            np.ones((3, 3, 3)),
+            (1, 1, 1),
+            physics.RadialRangeCDF([0.0, 0.1], [0.8, 0.2]),
+            "range CDF",
+        ),
+    ],
+)
+def test_move_emission_rejects_invalid_numerical_inputs(
+    activity, density, voxel_size, cdf, message
+):
+    if cdf is None:
+        cdf = physics.RadialRangeCDF([0.0, 0.1], [0.0, 1.0])
+    with pytest.raises(ValueError, match=message):
+        physics.move_emission(activity, density, voxel_size, cdf)
+
+
 def test_direction_samples_are_exact_opposite_pairs():
     directions = physics._directions(10)
     np.testing.assert_allclose(directions[5:], -directions[:5])
@@ -131,6 +426,47 @@ def test_own_spectrum_is_written(connector, tmp_path):
     assert connector.runtime_switches.switches["CC"] == "ma-hegp"
 
 
+@pytest.mark.parametrize(
+    "energies, yields, width, message",
+    [
+        ([np.nan], [1.0], None, "energies must be finite"),
+        ([0.0], [1.0], None, "energies must be finite"),
+        ([100.0, 200.0], [1.0], None, "same shape"),
+        ([[100.0]], [[1.0]], None, "1D arrays"),
+        ([100.0], [-0.1], None, "yields must be finite"),
+        ([100.0], [0.0], None, "non-zero total flux"),
+        ([100.0, 200.0], [1e308, 1e308], None, "finite total flux"),
+        ([100.0], [1.0], 0.0, "bin_width_kev"),
+        ([100.0], [1.0], np.inf, "bin_width_kev"),
+    ],
+)
+def test_invalid_emission_spectrum_leaves_connector_and_files_untouched(
+    connector, tmp_path, energies, yields, width, message
+):
+    spectrum = physics.EmissionSpectrum("invalid", energies, yields, width)
+
+    with pytest.raises(ValueError, match=message):
+        physics.configure_simind_spectrum(connector, spectrum, **WINDOWS)
+
+    assert "FI" not in connector.runtime_switches.switches
+    assert connector.config.get_value(1) == 140.0
+    assert not list(tmp_path.iterdir())
+
+
+def test_continuous_spectrum_allows_zero_yield_endpoints(connector, tmp_path):
+    spectrum = physics.EmissionSpectrum(
+        "continuum", [30.0, 40.0, 50.0], [0.0, 0.5, 0.0], bin_width_kev=10.0
+    )
+
+    physics.configure_simind_spectrum(connector, spectrum, **WINDOWS)
+
+    assert (
+        (tmp_path / "continuum.isd")
+        .read_text(encoding="utf-8")
+        .startswith("CONTINUOUS=10.0\n")
+    )
+
+
 def test_isd_suffix_is_stripped_for_builtin_name(connector, tmp_path):
     physics.configure_simind_spectrum(connector, "fr221.isd", **WINDOWS)
     assert connector.runtime_switches.switches["FI"] == "fr221"
@@ -151,6 +487,137 @@ def test_external_isd_path_is_staged_and_missing_raises(connector, tmp_path):
 
     with pytest.raises(FileNotFoundError, match="missing.isd"):
         physics.configure_simind_spectrum(connector, src_dir / "missing.isd", **WINDOWS)
+
+
+@pytest.mark.parametrize("spectrum", ["bad name", ".isd", object()])
+def test_invalid_spectrum_inputs_do_not_mutate_or_stage(connector, tmp_path, spectrum):
+    with pytest.raises((TypeError, ValueError)):
+        physics.configure_simind_spectrum(connector, spectrum, **WINDOWS)
+
+    assert "FI" not in connector.runtime_switches.switches
+    assert connector.config.get_value(1) == 140.0
+    assert not list(tmp_path.glob("*.isd"))
+
+
+def test_emission_spectrum_path_traversal_is_rejected_before_write(connector, tmp_path):
+    spectrum = physics.EmissionSpectrum("../escape", [218.12], [0.114])
+
+    with pytest.raises(ValueError, match="path separators"):
+        physics.configure_simind_spectrum(connector, spectrum, **WINDOWS)
+
+    assert "FI" not in connector.runtime_switches.switches
+    assert connector.config.get_value(1) == 140.0
+    assert not (tmp_path.parent / "escape.isd").exists()
+
+
+def test_non_isd_file_path_is_rejected_without_staging(connector, tmp_path):
+    source = tmp_path / "source.txt"
+    source.write_text("spectrum", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=".isd suffix"):
+        physics.configure_simind_spectrum(connector, source, **WINDOWS)
+
+    assert "FI" not in connector.runtime_switches.switches
+    assert not (tmp_path / "source.isd").exists()
+
+
+def test_failed_preflight_does_not_overwrite_staged_spectrum(connector, tmp_path):
+    source = tmp_path / "external" / "source.isd"
+    source.parent.mkdir()
+    source.write_text("source", encoding="utf-8")
+    destination = tmp_path / "source.isd"
+    destination.write_text("existing", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must not contain"):
+        physics.configure_simind_spectrum(
+            connector, source, collimator="bad/collimator", **WINDOWS
+        )
+
+    assert destination.read_text(encoding="utf-8") == "existing"
+    assert "FI" not in connector.runtime_switches.switches
+    assert connector.config.get_value(1) == 140.0
+
+
+def test_large_finite_window_bounds_keep_index_one_finite(connector):
+    physics.configure_simind_spectrum(
+        connector,
+        "fr221",
+        window_low_kev=1.4e308,
+        window_high_kev=1.7e308,
+    )
+    assert connector.config.get_value(1) == pytest.approx(-1.55e308)
+    assert np.isfinite(connector.config.get_value(1))
+
+
+def test_destination_symlink_is_replaced_without_touching_its_target(
+    connector, tmp_path
+):
+    source = tmp_path / "external" / "spectrum.isd"
+    source.parent.mkdir()
+    source.write_text("new spectrum", encoding="utf-8")
+    target = tmp_path / "target.isd"
+    target.write_text("preserve", encoding="utf-8")
+    destination = tmp_path / "spectrum.isd"
+    destination.symlink_to(target)
+
+    physics.configure_simind_spectrum(connector, source, **WINDOWS)
+
+    assert not destination.is_symlink()
+    assert destination.read_text(encoding="utf-8") == "new spectrum"
+    assert target.read_text(encoding="utf-8") == "preserve"
+
+
+def test_spectrum_configuration_accepts_scalar_window_and_preserves_case(
+    connector, tmp_path
+):
+    source = tmp_path / "external" / "UpperCase.ISD"
+    source.parent.mkdir()
+    source.write_text("spectrum", encoding="utf-8")
+
+    physics.configure_simind_spectrum(
+        connector, source, window_low_kev=196.0, window_high_kev=np.array(240.0)
+    )
+
+    assert connector.runtime_switches.switches["FI"] == "UpperCase"
+    assert (tmp_path / "UpperCase.isd").read_text(encoding="utf-8") == "spectrum"
+    assert connector.config.get_value(1) == -218.0
+
+
+@pytest.mark.parametrize(
+    "low, high, message",
+    [
+        (0.0, 240.0, "greater than zero"),
+        (196.0, float("inf"), "finite"),
+    ],
+)
+def test_invalid_spectrum_window_bounds_do_not_mutate(connector, low, high, message):
+    with pytest.raises(ValueError, match=message):
+        physics.configure_simind_spectrum(
+            connector, "fr221", window_low_kev=low, window_high_kev=high
+        )
+
+    assert "FI" not in connector.runtime_switches.switches
+    assert connector.config.get_value(1) == 140.0
+
+
+def test_penetrate_rejects_scatter_orders_and_clears_old_windows(tmp_path):
+    connector = SimindPythonConnector(
+        configs.get("Example.yaml"), tmp_path, "test", quantization_scale=1.0
+    )
+    connector.add_config_value(84, ScoringRoutine.SCATTWIN.value)
+    connector.set_energy_windows([100.0], [150.0], [0])
+    connector.add_config_value(84, ScoringRoutine.PENETRATE.value)
+
+    with pytest.raises(ValueError, match="scatter_orders cannot be set"):
+        physics.configure_simind_spectrum(
+            connector, "fr221", scatter_orders=[0], **WINDOWS
+        )
+    assert connector._window_file_path is not None
+
+    physics.configure_simind_spectrum(connector, "fr221", **WINDOWS)
+    assert connector._window_file_path is None
+    assert connector.config.get_value(20) == 240.0
+    assert connector.config.get_value(21) == 196.0
 
 
 def test_scatter_orders_and_empty_windows(connector, tmp_path):
@@ -281,7 +748,7 @@ def test_run_multi_component_rejects_zero_mbq():
         )
 
 
-def test_configure_y90_moves_and_scales_the_source(connector, tmp_path):
+def test_configure_y90_moves_and_scales_the_source(connector, tmp_path, y90_brems):
     y90.configure_y90_simind(
         connector,
         source=_point(15),
@@ -293,7 +760,83 @@ def test_configure_y90_moves_and_scales_the_source(connector, tmp_path):
     source = np.fromfile(tmp_path / "test_src.smi", dtype=np.uint16)
     assert np.count_nonzero(source) > 1
     assert connector.runtime_switches.switches["FI"] == "y90"
-    # 75% of the photons are external, and bone emits 1.62 times as many.
+    eb = y90_brems.eb.yields_per_decay.sum()
+    ib = y90_brems.ib.yields_per_decay.sum()
+    external_fraction = eb / (eb + ib)
+    assert external_fraction == pytest.approx(0.7513385280, abs=1e-8)
+    # Bone emits 1.62 times as many external photons as water.
     assert connector.config.get_value(25) == pytest.approx(
-        2000 * (0.25 + 0.75 * 1.62), rel=0.02
+        2000 * (1 + external_fraction * 0.62), rel=0.02
     )
+
+
+def test_configure_y90_source_map_and_activity_do_not_depend_on_windows(
+    connector, tmp_path
+):
+    source = _point(15)
+    density = np.ones((15,) * 3)
+    windows = [
+        ([75.0], [225.0]),
+        ([50.0, 200.0], [100.0, 300.0]),
+        ([300.0], [500.0]),
+    ]
+    source_maps = []
+    index25_values = []
+    window_files = []
+
+    for lower, upper in windows:
+        y90.configure_y90_simind(
+            connector,
+            source=source,
+            density=density,
+            voxel_size_mm=2.0,
+            activity_mbq=100.0,
+            time_per_projection_s=20.0,
+            window_low_kev=lower,
+            window_high_kev=upper,
+        )
+        source_maps.append((tmp_path / "test_src.smi").read_bytes())
+        index25_values.append(connector.config.get_value(25))
+        window_files.append((tmp_path / "test.win").read_text())
+
+    assert source_maps[0] == source_maps[1] == source_maps[2]
+    assert index25_values == pytest.approx([index25_values[0]] * len(windows))
+    assert len(set(window_files)) == len(windows)
+    assert window_files[1].splitlines() == ["50.0,100.0,0", "200.0,300.0,0"]
+    assert window_files[2].splitlines() == ["300.0,500.0,0"]
+
+
+@pytest.mark.parametrize(
+    "lower, upper, message",
+    [
+        ([], [], "At least one energy window"),
+        ([100.0], [50.0], "must be below"),
+        ([0.0], [50.0], "greater than zero"),
+        ([100.0, 200.0], [150.0], "same length"),
+    ],
+)
+def test_configure_y90_rejects_invalid_windows_before_writing(
+    connector, tmp_path, lower, upper, message
+):
+    original_index_25 = connector.config.get_value(25)
+    original_index_1 = connector.config.get_value(1)
+
+    with pytest.raises(ValueError, match=message):
+        y90.configure_y90_simind(
+            connector,
+            source=_point(15),
+            density=np.ones((15,) * 3),
+            voxel_size_mm=2.0,
+            activity_mbq=100.0,
+            window_low_kev=lower,
+            window_high_kev=upper,
+        )
+
+    assert connector.config.get_value(25) == original_index_25
+    assert connector.config.get_value(1) == original_index_1
+    assert connector.runtime_switches.switches == {}
+    assert connector._phantom_mode is None
+    assert not list(tmp_path.glob("test_*.smi"))
+    assert not list(tmp_path.glob("test_*.dmi"))
+    assert not list(tmp_path.glob("*.isd"))
+    assert not (tmp_path / "test.win").exists()

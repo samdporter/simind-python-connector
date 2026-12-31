@@ -7,6 +7,7 @@ import math
 import operator
 import os
 import shutil
+import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
@@ -14,6 +15,7 @@ from typing import Any, Callable, Optional, Sequence, Union
 import numpy as np
 
 from simind_python_connector.connectors.python_connector import ProjectionResult
+from simind_python_connector.core.config import RuntimeSwitches
 from simind_python_connector.utils.simind_utils import validate_energy_windows
 
 
@@ -35,12 +37,49 @@ class EmissionSpectrum:
     yields_per_decay: np.ndarray
     bin_width_kev: Optional[float] = None
 
+    def validate(self) -> tuple[np.ndarray, np.ndarray, Optional[float]]:
+        """Return numeric spectrum data after checking its physical shape and range."""
+        try:
+            energies = np.asarray(self.energies_kev, dtype=np.float64)
+            yields = np.asarray(self.yields_per_decay, dtype=np.float64)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("spectrum energies and yields must be numeric") from exc
+        if energies.ndim != 1 or yields.ndim != 1 or energies.size == 0:
+            raise ValueError("spectrum energies and yields must be non-empty 1D arrays")
+        if energies.shape != yields.shape:
+            raise ValueError("spectrum energies and yields must have the same shape")
+        if not np.isfinite(energies).all() or np.any(energies <= 0):
+            raise ValueError("spectrum energies must be finite and greater than zero")
+        if not np.isfinite(yields).all() or np.any(yields < 0):
+            raise ValueError("spectrum yields must be finite and non-negative")
+        try:
+            total_flux = math.fsum(yields.tolist())
+        except OverflowError as exc:
+            raise ValueError("spectrum yields must have finite total flux") from exc
+        if total_flux <= 0 or not math.isfinite(total_flux):
+            raise ValueError("spectrum yields must have finite, non-zero total flux")
+
+        width = self.bin_width_kev
+        if width is not None:
+            if isinstance(width, (bool, np.bool_)):
+                raise ValueError("bin_width_kev must be finite and greater than zero")
+            try:
+                width = float(width)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(
+                    "bin_width_kev must be finite and greater than zero"
+                ) from exc
+            if not math.isfinite(width) or width <= 0:
+                raise ValueError("bin_width_kev must be finite and greater than zero")
+        return energies, yields, width
+
     def write_isd(self, path: Union[str, Path]) -> Path:
         """Write a SIMIND ``.isd`` file."""
-        rows = zip(self.energies_kev, self.yields_per_decay)
+        energies, yields, width = self.validate()
+        rows = zip(energies, yields)
         lines = [f"{energy:.4f}\t{photons:.4E}" for energy, photons in rows]
-        if self.bin_width_kev is not None:
-            lines.insert(0, f"CONTINUOUS={float(self.bin_width_kev)}")
+        if width is not None:
+            lines.insert(0, f"CONTINUOUS={width}")
         path = Path(path)
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
@@ -107,16 +146,57 @@ def move_emission(
     the number of active voxels: about a minute for 250,000. ``num_directions``
     must be even and at least two so each sampled direction has an opposite ray.
     """
-    if np.shape(activity) != np.shape(density):
-        raise ValueError("activity and density must have the same shape")
-    activity = np.asarray(activity, dtype=float)
-    tissue = np.asarray(density) >= _AIR_G_CM3
+    try:
+        activity = np.asarray(activity, dtype=float)
+        density = np.asarray(density, dtype=float)
+        voxel_mm = np.asarray(voxel_size_mm, dtype=float)
+        radii = np.asarray(range_cdf.r_water_cm, dtype=float)
+        cdf = np.asarray(range_cdf.cdf, dtype=float)
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "activity, density, voxel size and range CDF must be numeric"
+        ) from exc
+    if (
+        activity.ndim != 3
+        or activity.size == 0
+        or activity.shape != density.shape
+        or not np.isfinite(activity).all()
+        or not np.isfinite(density).all()
+        or np.any(activity < 0)
+        or np.any(density < 0)
+    ):
+        raise ValueError(
+            "activity and density must be matching, finite, nonnegative 3D maps"
+        )
+    if (
+        voxel_mm.shape != (3,)
+        or not np.isfinite(voxel_mm).all()
+        or np.any(voxel_mm <= 0)
+    ):
+        raise ValueError("voxel_size_mm must contain three finite positive values")
+    if (
+        radii.ndim != 1
+        or cdf.ndim != 1
+        or radii.size == 0
+        or radii.shape != cdf.shape
+        or not np.isfinite(radii).all()
+        or not np.isfinite(cdf).all()
+        or np.any(radii < 0)
+        or np.any(np.diff(radii) <= 0)
+        or np.any(cdf < 0)
+        or np.any(cdf > 1)
+        or np.any(np.diff(cdf) < 0)
+        or cdf[0] != 0
+    ):
+        raise ValueError(
+            "range CDF must have matching finite 1D arrays, increasing nonnegative "
+            "radii, and a nondecreasing probability CDF starting at zero"
+        )
+    tissue = density >= _AIR_G_CM3
     density = np.where(tissue, density, 0.0)
     photons = np.where(tissue, np.interp(density, _DENSITY_G_CM3, _RELATIVE_PHOTONS), 0)
     shape = np.array(activity.shape)
-    voxel_mm = np.asarray(voxel_size_mm, dtype=float)
     step_mm = _STEP_VOXELS * voxel_mm.min()
-    radii, cdf = range_cdf.r_water_cm, range_cdf.cdf
     emission = np.zeros(activity.shape)
     voxels = np.argwhere(activity > 0)
     for direction in _directions(num_directions):
@@ -157,72 +237,191 @@ def _resolve_spectrum_file(
 ) -> tuple[str, Optional[Path]]:
     """Return ``(FI_name, source_path_to_stage)``."""
     if isinstance(spectrum, EmissionSpectrum):
-        name = (
-            spectrum.name[:-4]
-            if spectrum.name.lower().endswith(".isd")
-            else spectrum.name
-        )
-        return name, None
-    if (
-        isinstance(spectrum, Path)
-        or "/" in spectrum
-        or (os.sep != "/" and os.sep in spectrum)
-    ):
-        src = Path(spectrum).expanduser().resolve()
+        raw_name = spectrum.name
+        if not isinstance(raw_name, str):
+            raise ValueError("spectrum name must be a string")
+        name = raw_name[:-4] if raw_name.lower().endswith(".isd") else raw_name
+        return _validate_spectrum_name(name), None
+    if not isinstance(spectrum, (str, os.PathLike)):
+        raise TypeError("spectrum must be an isotope name, path, or EmissionSpectrum")
+
+    spectrum_text = os.fspath(spectrum)
+    if not isinstance(spectrum_text, str):
+        raise TypeError("spectrum path must resolve to a string")
+    is_path = (
+        isinstance(spectrum, os.PathLike)
+        or "/" in spectrum_text
+        or "\\" in spectrum_text
+    )
+    if is_path:
+        src = Path(spectrum_text).expanduser().resolve()
         if not src.is_file():
             raise FileNotFoundError(f"Spectrum file not found: {src}")
-        return src.stem, src
-    if spectrum.lower().endswith(".isd"):
-        src = Path(spectrum)
+        if src.suffix.lower() != ".isd":
+            raise ValueError(f"Spectrum file must have a .isd suffix: {src}")
+        return _validate_spectrum_name(src.stem), src
+    if spectrum_text.lower().endswith(".isd"):
+        src = Path(spectrum_text)
         if src.is_file():
-            return src.stem, src.resolve()
-        return spectrum[:-4], None
-    return spectrum, None
+            return _validate_spectrum_name(src.stem), src.resolve()
+        return _validate_spectrum_name(spectrum_text[:-4]), None
+    return _validate_spectrum_name(spectrum_text), None
+
+
+def _validate_spectrum_name(name: str) -> str:
+    """Validate an FI base name before it is used as a path or switch value."""
+    if not name or name in {".", ".."}:
+        raise ValueError("spectrum name must not be empty or a dotfile")
+    if any(char in name for char in ("/", "\\", "\0")):
+        raise ValueError("spectrum name must not contain path separators or NUL")
+    if any(char.isspace() for char in name):
+        raise ValueError("spectrum name must not contain whitespace")
+    return name
+
+
+def _atomic_stage_spectrum(src: Path, dest: Path) -> None:
+    """Copy a spectrum without following or partially replacing the destination."""
+    if dest.exists() and os.path.samefile(src, dest):
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp", delete=False
+        ) as temp_file:
+            temp_path = Path(temp_file.name)
+        shutil.copyfile(src, temp_path)
+        os.replace(temp_path, dest)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def _window_values(values: Any, name: str) -> list[Any]:
+    """Accept scalar, one-dimensional array, or iterable window inputs."""
+    if isinstance(values, (bool, np.bool_, str, bytes)):
+        raise ValueError(f"{name} must be numeric or a sequence of numbers")
+    if isinstance(values, np.ndarray):
+        if values.ndim == 0:
+            return [values.item()]
+        if values.ndim > 1:
+            raise ValueError(f"{name} must be 1-dimensional, got {values.ndim}D")
+        return values.tolist()
+    if isinstance(values, (int, float, np.integer, np.floating)):
+        return [values]
+    try:
+        return list(values)
+    except TypeError as exc:
+        raise ValueError(f"{name} must be numeric or a sequence of numbers") from exc
 
 
 def configure_simind_spectrum(
     connector: Any,
     spectrum: Union[EmissionSpectrum, str, Path],
     *,
-    window_low_kev: Sequence[float],
-    window_high_kev: Sequence[float],
+    window_low_kev: Union[float, Sequence[float]],
+    window_high_kev: Union[float, Sequence[float]],
     scatter_orders: Optional[Sequence[int]] = None,
     collimator: Optional[str] = None,
 ) -> None:
     """Configure a SIMIND isotope/spectrum run, energy windows and collimator.
 
     ``spectrum`` may be a SIMIND isotope name (e.g. ``"fr221"``), a path to a
-    ``.isd`` file, or an :class:`EmissionSpectrum`.
+    ``.isd`` file, or an :class:`EmissionSpectrum`. A file path is staged in
+    ``connector.output_dir`` under its base name; a trailing ``.isd`` is
+    removed from a supplied isotope name. On native adaptors, routine-specific
+    window checks and settings are deferred when a scoring-routine override
+    could be superseded by the configured routine for a later analytic/library
+    phantom. They are applied when the phantom is set or the run starts.
     """
-    lows = list(window_low_kev)
-    highs = list(window_high_kev)
-    orders = [0] * len(lows) if scatter_orders is None else list(scatter_orders)
+    lows = _window_values(window_low_kev, "window_low_kev")
+    highs = _window_values(window_high_kev, "window_high_kev")
+    orders = [0] * len(lows) if scatter_orders is None else scatter_orders
     lows, highs, orders = validate_energy_windows(lows, highs, orders)
 
     core = getattr(connector, "python_connector", connector)
-    is_penetrate_fn = getattr(core, "_is_penetrate_routine", None)
-    is_penetrate = bool(is_penetrate_fn()) if callable(is_penetrate_fn) else False
-    if is_penetrate and len(lows) != 1:
+    get_routine = getattr(connector, "get_scoring_routine", None)
+    if not callable(get_routine):
+        get_routine = getattr(core, "get_scoring_routine", None)
+    routine = get_routine() if callable(get_routine) else None
+    ambiguity_fn = getattr(connector, "_spectrum_window_routine_is_ambiguous", None)
+    defer_windows = bool(ambiguity_fn()) if callable(ambiguity_fn) else False
+    is_penetrate = getattr(routine, "name", None) == "PENETRATE"
+    is_dummy = getattr(routine, "name", None) == "DUMMY"
+    if not defer_windows and is_penetrate and len(lows) != 1:
         raise ValueError("PENETRATE supports a single energy window")
+    if not defer_windows and is_penetrate and scatter_orders is not None:
+        raise ValueError("scatter_orders cannot be set with PENETRATE")
+    if any(low <= 0 for low in lows):
+        raise ValueError("energy-window lower bounds must be greater than zero")
 
-    name, src_path = _resolve_spectrum_file(spectrum)
-    if not name:
-        raise ValueError("spectrum name must not be empty")
+    midpoint = lows[0] / 2 + highs[0] / 2
+    if not math.isfinite(midpoint):
+        raise ValueError("energy-window midpoint must be finite")
+    if not defer_windows and not is_penetrate and not is_dummy:
+        from simind_python_connector.utils.simind_utils import (
+            validate_energy_window_prefix,
+        )
+
+        output_prefix = getattr(core, "output_prefix", None)
+        if output_prefix is not None:
+            validate_energy_window_prefix(output_prefix)
 
     if isinstance(spectrum, EmissionSpectrum):
-        spectrum.write_isd(core.output_dir / f"{name}.isd")
+        spectrum.validate()
+    name, src_path = _resolve_spectrum_file(spectrum)
+    current_switches = getattr(core, "runtime_switches", None)
+    candidate_switches = (
+        type(current_switches)() if current_switches is not None else RuntimeSwitches()
+    )
+    candidate_switches.set_switch("FI", name)
+    if collimator is not None:
+        candidate_switches.set_switch("CC", collimator)
+
+    if isinstance(spectrum, EmissionSpectrum):
+        dest = core.output_dir / f"{name}.isd"
+        temp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=dest.parent,
+                prefix=f".{dest.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temp_file:
+                temp_path = Path(temp_file.name)
+            spectrum.write_isd(temp_path)
+            os.replace(temp_path, dest)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
     elif src_path is not None:
         dest = core.output_dir / f"{name}.isd"
-        if src_path != dest.resolve():
-            shutil.copyfile(src_path, dest)
+        _atomic_stage_spectrum(src_path, dest)
 
     connector.add_runtime_switch("FI", name)
     if collimator is not None:
         connector.add_runtime_switch("CC", collimator)
-    connector.add_config_value(1, -(lows[0] + highs[0]) / 2)
-    if is_penetrate:
+    connector.add_config_value(1, -midpoint)
+    if defer_windows:
+        connector._defer_spectrum_windows(
+            lows, highs, orders, scatter_orders is not None
+        )
+    elif is_penetrate:
         connector.add_config_value(20, highs[0])
         connector.add_config_value(21, lows[0])
+        clear_windows = getattr(connector, "clear_energy_windows", None)
+        if not callable(clear_windows):
+            clear_windows = getattr(core, "clear_energy_windows", None)
+        if callable(clear_windows):
+            clear_windows()
+    elif is_dummy:
+        connector.add_config_value(20, max(highs))
+        connector.add_config_value(21, min(lows))
+        clear_windows = getattr(connector, "clear_energy_windows", None)
+        if not callable(clear_windows):
+            clear_windows = getattr(core, "clear_energy_windows", None)
+        if callable(clear_windows):
+            clear_windows()
     else:
         connector.set_energy_windows(lows, highs, orders)
 

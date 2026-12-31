@@ -127,7 +127,18 @@ Give each isotope a SIMIND isotope file and, if needed, its own activity map. He
 Use ``activity_weight`` for branching ratios.
 ``configure_simind_spectrum`` accepts a SIMIND isotope name, a path to a
 ``.isd`` file, or an ``EmissionSpectrum`` (plus optional ``scatter_orders``);
-with ``PENETRATE`` it sets Indexes 20 and 21 for a single window.
+an external ``.isd`` file is staged in the connector's output folder under its
+base name, and a trailing ``.isd`` is removed from an isotope name. With
+``PENETRATE`` it sets Indexes 20 and 21 for a single window and clears any
+connector-managed SCATTWIN window file. With ``DUMMY`` it sets Index 20 to the
+highest upper bound and Index 21 to the lowest lower bound.
+
+STIR and SIRF use a constructor scoring-routine override for voxel and
+source/mu-map inputs, but use Index 84 from the configuration for analytic and
+library phantoms. If an override and Index 84 differ before the phantom type is
+known, mode-specific window checks and settings are deferred until
+``set_phantom`` or ``run`` resolves the effective routine. Reconfigure this
+function after changing the active routine.
 
 For a joint two-isotope, multi-window reconstruction example, see
 :doc:`example_pages/spectral_unmixing`. It demonstrates response calibration and
@@ -243,7 +254,9 @@ projections.
 ``set_energy_windows(lower_bounds, upper_bounds, scatter_orders)`` writes a
 SCATTWIN window file (``{output_prefix}.win``) used automatically unless an
 explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` use one window that
-spans all windows in the file.
+spans all windows requested; DUMMY stores those bounds in Indexes 20 and 21,
+while PENETRATE requires exactly one window and clears the managed SCATTWIN
+file.
 
 Runtime Control
 ---------------
