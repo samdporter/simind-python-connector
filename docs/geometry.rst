@@ -151,6 +151,8 @@ run SIMIND in that exact geometry:
      - ``radius_mm / 10`` (cm) for circular orbits; ``mean(radii_mm) / 10`` for
        non-circular orbits (per-view radii are written to
        ``{prefix}_acquisition.cor``, which overrides Index 12)
+   * - Index 42
+     - ``1`` (no phantom contouring)
    * - Index 28
      - ``bin_size / 10`` (cm); bin and axial sizes must match within ``1e-3`` mm
    * - Index 76, 77

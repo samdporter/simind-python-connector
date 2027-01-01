@@ -1110,6 +1110,8 @@ class SimindPythonConnector(BaseConnector):
         cfg.set_value(28, geometry.bin_size_mm / SIMIND_VOXEL_UNIT_CONVERSION)
         cfg.set_value(76, geometry.num_bins)
         cfg.set_value(77, geometry.num_axial)
+        # A negative Index 42 makes SIMIND contour the phantom and ignore the radius.
+        cfg.set_value(42, 1.0)
 
         if geometry.radii_mm is not None and len(set(geometry.radii_mm)) == 1:
             cfg.set_value(12, geometry.radii_mm[0] / SIMIND_VOXEL_UNIT_CONVERSION)

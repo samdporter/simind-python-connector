@@ -35,6 +35,9 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 - Preserve fractional DICOM start angles and durations. Infer elapsed time only
   from supported rotation timing, and omit split durations when window coverage
   cannot be established.
+- Make ``configure_acquisition()`` set Index 42 to 1. Configs with a negative
+  Index 42 (``Discovery670.yaml``, ``MLD001_SCAN0.yaml``) made SIMIND contour the
+  phantom and ignore the requested radius.
 - Pin Docker base images; reject significant density or source-weight loss
   during voxel rotation.
 - Validate additive correction floors as finite values.

@@ -2426,6 +2426,18 @@ def test_configure_acquisition_maps_to_simind_indices(tmp_path: Path, direction,
 
 
 @pytest.mark.unit
+def test_configure_acquisition_radius_replaces_contoured_orbit(tmp_path: Path):
+    connector = SimindPythonConnector(
+        config_source=get("Discovery670.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+    )
+    assert connector.get_config().get_value(42) < 0
+    connector.configure_acquisition(_acquisition())
+    assert connector.get_config().get_value(42) == pytest.approx(1.0)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("direction, sign", [("CW", 1.0), ("CCW", -1.0)])
 def test_configure_acquisition_clamps_extent_within_tolerance_for_simind(
     tmp_path: Path, direction, sign
