@@ -327,6 +327,28 @@ def test_move_emission_leaves_air_empty(y90_brems):
     assert 0 < emission.sum() < 1
 
 
+@pytest.mark.parametrize("voxel_mm", [2.0, 3.0, 5.0])
+@pytest.mark.parametrize("air_voxels", [0, 3])
+@pytest.mark.parametrize("depth", [0, 1])
+def test_move_emission_loses_the_right_share_at_a_surface(
+    y90_brems, voxel_mm, air_voxels, depth
+):
+    # Water half-space with activity spread evenly through one layer of voxels.
+    cdf = y90_brems.range_cdf
+    distance = (depth + (np.arange(200) + 0.5) / 200) * voxel_mm / 10
+    cosine = (np.arange(200) + 0.5) / 200
+    path = distance[:, None] / cosine
+    kept = (1 + np.interp(path, cdf.r_water_cm, cdf.cdf).mean()) / 2
+
+    density = np.ones((31, 31, 16))
+    surface = 16 - air_voxels
+    density[:, :, surface:] = 0
+    activity = np.zeros_like(density)
+    activity[15, 15, surface - 1 - depth] = 1
+    emission = physics.move_emission(activity, density, (voxel_mm,) * 3, cdf)
+    assert emission.sum() == pytest.approx(kept, abs=0.01)
+
+
 @pytest.mark.parametrize("directions", [2, 4, 32])
 def test_move_emission_conserves_in_water_for_any_direction_count(directions):
     # All emission occurs within 1 mm, far from the boundary of this map.

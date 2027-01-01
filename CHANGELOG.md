@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attenuation energy explicitly when Index 1 is a placeholder.
 - Y-90 emission maps use full-spectrum external and internal bremsstrahlung
   weights, so detector window selection no longer changes the source map.
+- Fix `physics.move_emission` losing too much Y-90 emission next to air and too
+  little at the edge of the map. **Y-90 counts change:** for 3 mm voxels, the
+  external bremsstrahlung kept from a flat surface layer goes from 76% to 81%.
+  Activity deeper than the electron range is unaffected.
 
 ## [2.3.0] - 2026-12-24
 

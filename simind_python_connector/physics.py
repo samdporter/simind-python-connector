@@ -117,19 +117,6 @@ def _directions(count: int) -> np.ndarray:
     return np.vstack([half, -half])
 
 
-def _corners(points: np.ndarray, shape: tuple[int, ...]) -> list:
-    """Return the voxels around each point and their interpolation weights."""
-    low = np.floor(points).astype(int)
-    fraction = points - low
-    return [
-        (
-            tuple(np.minimum(low + np.array(offset), np.array(shape) - 1).T),
-            np.prod(np.where(offset, fraction, 1 - fraction), axis=1),
-        )
-        for offset in itertools.product((0, 1), repeat=3)
-    ]
-
-
 def move_emission(
     activity: np.ndarray,
     density: np.ndarray,
@@ -199,36 +186,27 @@ def move_emission(
     step_mm = _STEP_VOXELS * voxel_mm.min()
     emission = np.zeros(activity.shape)
     voxels = np.argwhere(activity > 0)
-    for direction in _directions(num_directions):
+    # Two-point Gauss-Legendre positions along each axis average over the voxel.
+    gauss = (0.5 - math.sqrt(1 / 12), 0.5 + math.sqrt(1 / 12))
+    starts = np.array(list(itertools.product(gauss, repeat=3)))
+    rays = itertools.product(_directions(num_directions), starts)
+    for direction, start in rays:
         step = direction * step_mm / voxel_mm
-        start = voxels
-        weight = activity[tuple(voxels.T)] / num_directions
-        # Steps until the edge of the map or the distance limit.
-        edge = np.where(step > 0, shape - 0.5, -0.5)
-        with np.errstate(divide="ignore"):
-            end = np.abs((edge - start) / step).min(axis=1)
-        end = np.minimum(end, 10 * _MAX_DISTANCE_CM / step_mm)
-        depth = np.zeros(len(start))
-        taken = 0
-        while len(start):
-            length = np.minimum(end - taken, 1.0)
-            points = start + (taken + length / 2)[:, None] * step
-            corners = _corners(np.clip(points, 0, shape - 1), activity.shape)
-            next_depth = depth + length * step_mm / 10 * sum(
-                density[voxel] * share for voxel, share in corners
-            )
-            emitted = weight * sum(photons[voxel] * share for voxel, share in corners)
-            emitted *= np.interp(next_depth, radii, cdf) - np.interp(depth, radii, cdf)
-            in_tissue = sum(tissue[voxel] * share for voxel, share in corners)
-            emitted = np.divide(
-                emitted, in_tissue, out=np.zeros_like(emitted), where=in_tissue > 0
-            )
-            for voxel, share in corners:
-                np.add.at(emission, voxel, emitted * share * tissue[voxel])
-            taken += 1
-            going = (taken < end) & (next_depth < radii[-1])
-            start, weight, end = start[going], weight[going], end[going]
-            depth = next_depth[going]
+        points = voxels + start + step / 2
+        weight = activity[tuple(voxels.T)] / (num_directions * len(starts))
+        depth = np.zeros(len(voxels))
+        for _ in range(math.ceil(10 * _MAX_DISTANCE_CM / step_mm)):
+            going = ((points >= 0) & (points < shape)).all(axis=1)
+            going &= depth < radii[-1]
+            points, weight, depth = points[going], weight[going], depth[going]
+            if not len(points):
+                break
+            voxel = tuple(points.astype(int).T)
+            next_depth = depth + density[voxel] * step_mm / 10
+            emitted = np.interp(next_depth, radii, cdf) - np.interp(depth, radii, cdf)
+            np.add.at(emission, voxel, weight * photons[voxel] * emitted)
+            points = points + step
+            depth = next_depth
     return emission
 
 
