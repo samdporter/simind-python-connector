@@ -13,7 +13,8 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 - Add ``run(rotate_views=True)`` for voxel phantoms. SIMIND 8 and 9.1 beta
   attenuate strongly oblique photons (septal penetration, collimator scatter)
   wrongly away from their 0 degree view; this runs each view there with rotated
-  maps. ``run()`` warns when this applies and the option is off.
+  maps. ``run()`` warns when this applies and the option is off. The STIR and
+  SIRF adaptors and ``SimindProjector`` accept it too.
 - Add the SIRF/CIL Tc-99m/I-123 joint spectral reconstruction example
   (``examples/cil/plot_16_spectral_unmixing.py``, renamed from
   ``plot_18_spectral_unmixing.py`` so it no longer collides with
@@ -57,7 +58,7 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 - Y-90 uses SIMIND's own ``y90.isd`` instead of packaged spectra. **Y-90 counts
   change:** 35–45% fewer counts at 120–250 keV with medium- and high-energy
   collimators.
-- Y-90 emission distances are calculated instead of taken from ``y90.cpd``.
+- The package calculates Y-90 emission distances.
 - ``y90.configure_y90_simind`` now sets the whole simulation and is the only function
   in ``y90``.
 - ``physics`` accepts SIMIND isotope files by name, such as ``"fr221"``.
