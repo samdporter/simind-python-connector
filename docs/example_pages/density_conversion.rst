@@ -15,7 +15,7 @@ Models compared
 ``2000 HU``:
 
 - ``hu_to_density``: bilinear model through air (``-1000 HU``, ``0.001225 g/cm³``),
-  water (``0 HU``, ``1.0 g/cm³``), and cortical bone (``1000 HU``, ``1.85 g/cm³``).
+  water (``0 HU``, ``1.0 g/cm³``), and compact bone (``1000 HU``, ``1.85 g/cm³``).
 - ``hu_to_density_schneider``: linear interpolation across the HU-midpoint and
   density pairs of the Schneider2000 tissue table.
 - ``hu_to_density_schneider_piecewise``: step-function assignment of each

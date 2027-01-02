@@ -38,7 +38,7 @@ def get_attenuation_coefficient(material, energy_kev, file_path=None):
         raise ValueError(f"energy_kev must be finite and > 0, got {energy_kev!r}")
 
     density_water = 1.0  # g/cm^3
-    density_bone = 1.85  # g/cm^3 for cortical bone
+    density_bone = 1.85  # g/cm^3 for compact bone (ICRU)
 
     if material == "water":
         filename = "h2o.atn"
