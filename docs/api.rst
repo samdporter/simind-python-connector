@@ -1,7 +1,11 @@
 .. _api:
 
-API Documentation
-=================
+API reference
+=============
+
+The reference includes public module members, including fields without
+docstrings. Backend-specific classes require their corresponding optional
+dependency; see :doc:`backends`.
 
 Top-Level Package
 -----------------
@@ -117,6 +121,27 @@ Reconstruction with SIMIND corrections
 .. automodule:: simind_python_connector.recon.diagnostics
    :members:
 
+.. automodule:: simind_python_connector.recon.spectral
+   :members:
+
+.. automodule:: simind_python_connector.recon.spectral_cil
+   :members:
+
+Contrib
+-------
+
+.. automodule:: simind_python_connector.contrib
+   :members:
+
+.. automodule:: simind_python_connector.contrib.priors
+   :members:
+
+.. automodule:: simind_python_connector.contrib.preconditioners
+   :members:
+
+.. automodule:: simind_python_connector.contrib.callbacks
+   :members:
+
 Phantoms
 --------
 
@@ -157,6 +182,11 @@ Utilities
    :show-inheritance:
 
 .. automodule:: simind_python_connector.utils.interfile
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: simind_python_connector.utils.projection_metrics
    :members:
    :undoc-members:
    :show-inheritance:

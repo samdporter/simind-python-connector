@@ -78,26 +78,10 @@ def _is_traversable_only(value) -> bool:
 
 
 class SimulationConfig:
-    """
-    SimulationConfig Class with YAML import/export capabilities
+    """Read and edit SIMIND ``.smc`` and YAML configurations.
 
-    This class is designed to parse, manipulate, and save simulation configuration
-    files. It provides easy access
-    to configuration parameters, including index-based data, simulation flags,
-    text variables, and associated data files.
-    Now includes YAML export/import for better visualization and editing.
-
-    Attributes:
-        filepath (str): Path to the simulation configuration file.
-        index_dict (dict): Dictionary mapping indices to parameter names for basic
-            change data.
-        flag_dict (dict): Dictionary mapping indices to simulation flags.
-        data_file_dict (dict): Dictionary mapping indices to data file descriptions.
-        data (list): List of basic change data values.
-        flags (str): String representing simulation flags as 'T' (True) or 'F' (False).
-        text_variables (dict): Dictionary of text variables.
-        data_files (dict): Dictionary of associated data files.
-        comment (str): Comment section from the configuration file.
+    The object exposes indexed parameters, flags, text variables, and data-file
+    references, and can save the configuration in its supported formats.
     """
 
     def __init__(self, filepath):
@@ -539,7 +523,8 @@ class SimulationConfig:
         descriptions = {
             # Source parameters
             "photon_energy": (
-                "Photon energy in keV (e.g., 140 for 99mTc, 208 for 177Lu)"
+                "Photon energy in keV (e.g., 140 for 99mTc, 208 for 177Lu; "
+                "negative values select SIMIND isotope/spectrum mode)"
             ),
             "source_half_length": "Source half-length in cm",
             "source_half_width": "Source half-width in cm",
@@ -551,7 +536,10 @@ class SimulationConfig:
             "shift_source_y": "Shift of source in y-direction (cm)",
             "shift_source_z": "Shift of source in z-direction (cm)",
             "photon_direction": "Photon direction code (2=isotropic typical)",
-            "emitted_photons_per_decay": "Number of photons emitted per decay",
+            "emitted_photons_per_decay": (
+                "Number of photons emitted per decay (ignored when Index 1 < 0 "
+                "selects SIMIND spectrum mode)"
+            ),
             "source_activity": "Source activity in MBq",
             "number_photon_histories": (
                 "Number of photon histories to simulate (10^6 typical minimum)"
@@ -930,12 +918,22 @@ class SimulationConfig:
         """
         warnings = []
 
-        # Energy validation
+        # Energy validation: negative Index 1 enables SIMIND isotope/spectrum mode,
+        # with abs(Index 1) still serving as the nominal/window energy in keV.
         photon_energy = self._optional_value("photon_energy")
         if photon_energy is None:
             warnings.append("Cannot validate photon energy: not present")
-        elif photon_energy < 10 or photon_energy > 500:
-            warnings.append("Photon energy outside typical range (10-500 keV)")
+        else:
+            try:
+                valid_photon_energy = not isinstance(
+                    photon_energy, (bool, np.bool_)
+                ) and math.isfinite(float(photon_energy))
+            except (TypeError, ValueError, OverflowError):
+                valid_photon_energy = False
+            if not valid_photon_energy:
+                warnings.append("Photon energy must be a finite number")
+            elif abs(float(photon_energy)) < 10 or abs(float(photon_energy)) > 1000:
+                warnings.append("|photon_energy| outside typical range (10-1000 keV)")
 
         # Energy window validation
         upper_window = self._optional_value("upper_window_threshold")
@@ -1292,7 +1290,7 @@ class RuntimeSwitches:
             "FE": "Energy resolution file",
             "FW": "Window file name",
             "FZ": "Zubal file",
-            "FI": "Input file",
+            "FI": "Isotope/spectrum (.isd) file base name",
             "FD": "Density map base name",
             "FS": "Source map base name",
             "I2": "Image files stored as 16-bit integer matrices",

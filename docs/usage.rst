@@ -34,6 +34,11 @@ reconstruction-package dependency. Follow :doc:`installation` to match the binar
 Keep the ``RR`` seed small (below about 100): SIMIND run time grows with its
 value.
 
+V8 is the supported default. V9 is experimental; some builds have aborted or
+produced incorrect projections, including SCATTWIN. Validate your exact build
+and execution mode with an extended source before quantitative use; see
+:doc:`simind_validation`.
+
 ``configs.list()`` lists the bundled scanner presets (``Example.yaml``,
 ``AnyScan.yaml``, ``Discovery670.yaml``, ``MLD001_SCAN0.yaml``, and
 ``input.smc``); pass any of them to ``configs.get(name)``, or pass a path to
@@ -120,6 +125,25 @@ Give each isotope a SIMIND isotope file and, if needed, its own activity map. He
     bi213_only = result.component_outputs["bi213"]["tot_w1"].projection
 
 Use ``activity_weight`` for branching ratios.
+``configure_simind_spectrum`` accepts a SIMIND isotope name, a path to a
+``.isd`` file, or an ``EmissionSpectrum`` (plus optional ``scatter_orders``);
+an external ``.isd`` file is staged in the connector's output folder under its
+base name, and a trailing ``.isd`` is removed from an isotope name. With
+``PENETRATE`` it sets Indexes 20 and 21 for a single window and clears any
+connector-managed SCATTWIN window file. With ``DUMMY`` it sets Index 20 to the
+highest upper bound and Index 21 to the lowest lower bound.
+
+STIR and SIRF use a constructor scoring-routine override for voxel and
+source/mu-map inputs, but use Index 84 from the configuration for analytic and
+library phantoms. If an override and Index 84 differ before the phantom type is
+known, mode-specific window checks and settings are deferred until
+``set_phantom`` or ``run`` resolves the effective routine. Reconfigure this
+function after changing the active routine.
+
+For a joint two-isotope, multi-window reconstruction example, see
+:doc:`example_pages/spectral_unmixing`. It demonstrates response calibration and
+fixed or refreshed additive scatter with SIRF/CIL operators. Its documented
+monoenergetic pilot assumptions are part of that example.
 
 Other beta emitters
 ~~~~~~~~~~~~~~~~~~~
@@ -159,6 +183,16 @@ writes ``{output_prefix}_src.smi`` and ``{output_prefix}_dns.dmi``:
 - ``quantization_scale`` (on the constructor, in ``(0, 1]``) controls integer
   quantisation of ``source`` up to ``32767 * quantization_scale``. A non-zero
   source that rounds to all zeros raises ``ValueError``.
+
+V9 centring offsets and the default-orientation requirement apply to these
+connector-managed maps; see :doc:`geometry`. To avoid the oblique-photon
+azimuth issue described there, use ``run(rotate_views=True)``, here or on the
+STIR and SIRF adaptors. It rotates maps and starts SIMIND once per view; it
+requires the phantom to fit inside the maps' inscribed cylinder and does not
+support MPI, orbit files, or switches that move or replace the maps. Rotation
+interpolates density and quantizes source weights, so inspect geometry and
+count behavior for your case. See :doc:`geometry` for boundary and runtime
+details.
 
 Analytic, library, and typed voxel phantoms
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -220,7 +254,9 @@ projections.
 ``set_energy_windows(lower_bounds, upper_bounds, scatter_orders)`` writes a
 SCATTWIN window file (``{output_prefix}.win``) used automatically unless an
 explicit ``FW`` switch is set. ``DUMMY`` and ``PENETRATE`` use one window that
-spans all windows in the file.
+spans all windows requested; DUMMY stores those bounds in Indexes 20 and 21,
+while PENETRATE requires exactly one window and clears the managed SCATTWIN
+file.
 
 Runtime Control
 ---------------

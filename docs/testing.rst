@@ -3,45 +3,38 @@
 Testing
 =======
 
-Tests carry markers for their dependencies; ``conftest.py`` skips a test when
-its dependency is missing.
+Pytest markers identify optional dependencies and slower test groups. Tests with
+missing optional dependencies are skipped by ``tests/conftest.py``.
 
-Test Markers
-------------
-
-- ``unit``: pure Python, no external dependency.
-- ``integration``: slower integration tests.
-- ``slow``: more than 10 seconds.
-- ``ci_skip``: skipped in CI.
-- ``requires_sirf``, ``requires_stir``, ``requires_simind``,
-  ``requires_pytomography``, ``requires_cil``, ``requires_phantomgen``:
-  skipped when that dependency is missing.
-- ``validation``: SIMIND feature validation with recorded numbers.
-- ``scattwin_data``: validation that checks SCATTWIN projection data.
-
-Dependency detection imports ``sirf``, ``stir`` (preferring ``stir.extra`` and
-falling back to ``stirextra`` only when it is absent), ``pytomography`` and
-``phantomgen``, and checks for the ``simind`` command. ``requires_simind``
-checks ``PATH`` only.
-
-Running Tests
--------------
+Run tests
+---------
 
 .. code-block:: bash
 
-    pytest                                  # all available tests
-    pytest -m unit                          # fast unit tests
-    pytest -m requires_sirf                 # SIRF-dependent tests
-    pytest --cov=simind_python_connector --cov-report=html
+    python -m pytest tests/                 # all available tests
+    python -m pytest -m unit                # fast, dependency-free tests
+    python -m pytest -m requires_sirf       # tests requiring SIRF
+    python -m pytest --cov=simind_python_connector --cov-report=html
 
-The CI selection is:
+CI excludes integration, optional-backend, validation, and ``ci_skip`` tests.
+The exact selection is configured in ``pyproject.toml`` and the GitHub Actions
+workflow.
 
-.. code-block:: bash
+Markers
+-------
 
-    python -m pytest -m "not integration and not requires_sirf and not requires_stir and not requires_simind and not requires_pytomography and not requires_cil and not ci_skip and not validation"
+``unit`` marks pure Python tests; ``integration`` and ``slow`` mark longer
+checks; ``ci_skip`` marks tests excluded from CI. The ``requires_*`` markers
+cover SIRF, STIR, SIMIND, PyTomography, CIL, and phantomgen. ``validation``
+marks feature checks against measured SIMIND results, and ``scattwin_data``
+marks checks that need SCATTWIN projection data.
 
-Docker Backend Isolation
-------------------------
+Dependency detection imports the Python packages for SIRF, STIR, PyTomography,
+and phantomgen, and checks for ``simind`` on ``PATH``. STIR detection prefers
+``stir.extra`` and falls back to ``stirextra`` only if ``stir.extra`` is absent.
+
+Container checks
+----------------
 
 .. code-block:: bash
 
@@ -50,85 +43,64 @@ Docker Backend Isolation
     bash scripts/run_container_validation.sh --only-core
     bash scripts/run_container_validation.sh --only-pytomography
     bash scripts/run_container_examples.sh --only-osem
-    bash scripts/run_container_examples.sh --only-core --docker-platform linux/amd64
-    bash scripts/run_container_validation.sh --with-simind --docker-platform linux/amd64
 
-The scripts look for ``./simind/simind`` and skip SIMIND checks when it is
-absent; ``--require-simind`` fails fast instead.
-``tests/test_container_library_isolation.py`` asserts that each container
-imports only its target backend.
+Both runners skip SIMIND-dependent checks when ``./simind/simind`` is absent.
+Use ``--require-simind`` to fail if it is missing. Use
+``--docker-platform linux/amd64`` to select a platform explicitly.
+``tests/test_container_library_isolation.py`` checks that each image imports
+only its target backend.
 
-Measured-Geometry Validation Profiles
--------------------------------------
+Measured geometry
+-----------------
 
-``tests/test_measured_geometry_simind.py`` forwards a phantom through SIMIND
-and SIRF SPECTUB in the same template geometry for clockwise,
-counter-clockwise, non-circular and anisotropic-voxel cases. It selects a
-compute budget from an environment switch:
-
-- **Smoke** (default): 16³ voxels, 8 views,
-  ``quantization_scale=0.02 x (500 / 32767)``, correlation > 0.5, centre gap
-  <= 1 bin.
-- **Full** (``SIMIND_A3_FULL_VALIDATION=1``): 64³ voxels, 60 views, default
-  ``quantization_scale``, correlation > 0.9, centre gap <= 1 bin.
-
-Put SIMIND on ``PATH``, then run either profile:
+``tests/test_measured_geometry_simind.py`` compares SIMIND and SIRF SPECTUB in
+clockwise, counter-clockwise, non-circular, and anisotropic template geometries.
+It uses a small smoke profile by default. Set ``SIMIND_A3_FULL_VALIDATION=1``
+for the larger 64³-voxel, 60-view profile.
 
 .. code-block:: bash
 
     export PATH="$PWD/simind:$PATH"
     export SMC_DIR="$PWD/simind/smc_dir/"
-    pytest tests/test_measured_geometry_simind.py -s
-    SIMIND_A3_FULL_VALIDATION=1 pytest tests/test_measured_geometry_simind.py -s
+    python -m pytest tests/test_measured_geometry_simind.py -s
+    SIMIND_A3_FULL_VALIDATION=1 python -m pytest tests/test_measured_geometry_simind.py -s
 
 Feature validation
 ------------------
 
-Before quantitative use, check the installed executable with an extended
-source. The following smoke test checks three separated axial bands in two
-independent serial runs and compares pooled spatial distributions. It does not
-establish quantitative accuracy. Set ``SIMIND_MPI_BIN`` to the matching MPI
-binary to additionally compare two split-projection ranks against serial.
+Before quantitative use, validate the installed SIMIND executable with the
+extended-source spatial check. It compares spatial distributions from two
+independent serial runs; it does not establish quantitative accuracy. Set
+``SIMIND_MPI_BIN`` to a matching MPI binary to include the split-projection
+comparison.
 
 .. code-block:: bash
 
     export SIMIND_BIN="/path/to/simind"
     export SMC_DIR="/path/to/smc_dir/"
-    export SIMIND_VERSION=8  # use 9 for V9
+    export SIMIND_VERSION=8  # set 9 for V9
     export PATH="$(dirname "$SIMIND_BIN"):$PATH"
-    unset SIMIND_MPI_BIN  # serial only, including inherited settings
+    unset SIMIND_MPI_BIN
     python -m pytest tests/validation/test_extended_source.py -v
 
-    # Optional, with a matching MPI build and mpirun installed
+    # Optional MPI comparison
     export SIMIND_MPI_BIN="/path/to/matching/simind_mpi"
     python -m pytest tests/validation/test_extended_source.py -v
 
-``tests/validation`` holds one module per feature. Each case runs a small
-SIMIND simulation, compares the result with a stated tolerance, and appends the
-measured value to ``output/validation/<engine>.jsonl``. Release validation runs
-against SIMIND v8 on Linux (Docker, amd64); the runner rejects v9.
+Each module in ``tests/validation`` runs a small simulation, checks a stated
+tolerance, and appends its result to ``output/validation/<engine>.jsonl``.
+Release validation uses SIMIND v8 on Linux/amd64; the runner rejects v9.
+Validation runs can take hours. Regenerate the published results with:
 
 .. code-block:: bash
 
     bash scripts/run_validation.sh --engine v8
-    bash scripts/run_validation.sh --engine v8 --feature recon
-
-The runs take hours. Rebuild the published tables with:
-
-.. code-block:: bash
-
     python scripts/validation_report.py --write docs/simind_validation.md
 
-Configuration
--------------
+Add tests
+---------
 
-``pyproject.toml`` registers every marker and sets default options.
-``tests/conftest.py`` implements dependency detection and skipping.
-
-Adding New Tests
-----------------
-
-Mark every new test:
+Mark new tests for the narrowest applicable dependency group:
 
 .. code-block:: python
 
@@ -136,8 +108,9 @@ Mark every new test:
 
     @pytest.mark.unit
     def test_pure_python_logic():
-        assert True
+        ...
 
     @pytest.mark.requires_sirf
     def test_sirf_functionality():
         from sirf.STIR import ImageData
+        ...

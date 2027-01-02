@@ -9,6 +9,7 @@ import numpy as np
 from simind_python_connector.connectors.python_connector import SimindPythonConnector
 from simind_python_connector.isd_calculator import calculate
 from simind_python_connector.physics import configure_simind_spectrum, move_emission
+from simind_python_connector.utils.simind_utils import validate_energy_windows
 
 
 def configure_y90_simind(
@@ -27,16 +28,22 @@ def configure_y90_simind(
 
     ``source`` is the activity map and ``density`` is in g/cm^3, both
     ``(z, y, x)``. SIMIND supplies the photons. External bremsstrahlung is moved
-    away from the decay; internal bremsstrahlung stays. Their ratio is the average
-    over the energy windows.
+    away from the decay; internal bremsstrahlung stays. Their full-spectrum
+    yields set the source-map mixture, independently of the detector energy
+    windows. The external component uses the spectrum-wide range CDF as an
+    energy-averaged spatial approximation.
     """
+    lower, _, _ = validate_energy_windows(
+        window_low_kev, window_high_kev, [0] * len(window_low_kev)
+    )
+    if any(value <= 0 for value in lower):
+        raise ValueError("energy-window lower bounds must be greater than zero")
+
     brems = calculate(
         "y90", [(2278.5, 1.0)], daughter_z=40, unique_first_forbidden=True
     )
-    energies = brems.eb.energies_kev
-    window = (energies > min(window_low_kev) - 10) & (energies < max(window_high_kev))
-    eb = brems.eb.yields_per_decay[window].sum()
-    ib = brems.ib.yields_per_decay[window].sum()
+    eb = brems.eb.yields_per_decay.sum()
+    ib = brems.ib.yields_per_decay.sum()
     moved = move_emission(
         source, density, np.broadcast_to(voxel_size_mm, 3), brems.range_cdf
     )

@@ -7,17 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-27
+
 - Add `run(rotate_views=True)` for voxel phantoms. SIMIND 8 and 9.1 beta
   attenuate strongly oblique photons (septal penetration, collimator scatter)
   wrongly away from their 0 degree view; this runs each view there with rotated
-  maps. `run()` warns when this applies and the option is off.
+  maps. `run()` warns when this applies and the option is off. The STIR and
+  SIRF adaptors and `SimindProjector` accept it too.
+- Add the SIRF/CIL Tc-99m/I-123 joint spectral reconstruction example
+  (`examples/cil/plot_16_spectral_unmixing.py`, renamed from
+  `plot_18_spectral_unmixing.py` so it no longer collides with
+  `examples/real_data/plot_18_dual_isotope_cardiac.py`) with response
+  calibration and fixed, known, and refreshed scatter comparisons. Its
+  recorded 60-view rods figures are illustrative output from one Monte Carlo
+  realization (seed 42): separate monoenergetic, unit-yield parent runs are
+  summed before Poisson sampling, and no collimator resolution model is used.
+  They are not quantitative validation or a performance benchmark.
+- Add `simind_python_connector.contrib` with `RelativeDirectionalDifferencePrior`,
+  `ESKPreconditioner`, `MultiWindowScatterCallback`, and `DualWindowCallback`
+  for CT-guided prior regularization, preconditioned primal-dual updates, and
+  multi-window scatter refresh.
+- Set `backscatter_thickness: 8.0` cm (Index 11, OpenGATE Discovery 670 model)
+  in `Discovery670.yaml`.
+- Reject duplicate output keys, invalid multi-component activity maps, and
+  mismatched projection shapes. Require positive effective activity per
+  component and an even, positive number of opposite transport directions.
+- Preserve fractional DICOM start angles and durations. Infer elapsed time only
+  from supported rotation timing, and omit split durations when window coverage
+  cannot be established.
+- Make `configure_acquisition()` set Index 42 to 1. Configs with a negative
+  Index 42 (`Discovery670.yaml`, `MLD001_SCAN0.yaml`) made SIMIND contour the
+  phantom and ignore the requested radius.
+- Pin Docker base images; reject significant density or source-weight loss
+  during voxel rotation.
+- Validate additive correction floors as finite values.
+- Let `physics.configure_simind_spectrum` accept isotope names, external
+  `.isd` files, and `EmissionSpectrum` values; select a ground-truth
+  attenuation energy explicitly when Index 1 is a placeholder.
+- Y-90 emission maps use full-spectrum external and internal bremsstrahlung
+  weights, so detector window selection no longer changes the source map.
+- Fix `physics.move_emission` losing too much Y-90 emission next to air and too
+  little at the edge of the map. **Y-90 counts change:** for 3 mm voxels, the
+  external bremsstrahlung kept from a flat surface layer goes from 76% to 81%.
+  Activity deeper than the electron range is unaffected.
 
 ## [2.3.0] - 2026-12-24
 
 - Y-90 uses SIMIND's own `y90.isd` instead of packaged spectra. **Y-90 counts
   change:** 35–45% fewer counts at 120–250 keV with medium- and high-energy
   collimators.
-- Y-90 emission distances are calculated instead of taken from `y90.cpd`.
+- The package calculates Y-90 emission distances.
 - `y90.configure_y90_simind` now sets the whole simulation and is the only function
   in `y90`.
 - `physics` accepts SIMIND isotope files by name, such as `"fr221"`.

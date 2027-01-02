@@ -77,6 +77,34 @@ def test_python_connector_requires_run_before_get_outputs(tmp_path: Path):
 
 
 @pytest.mark.unit
+def test_python_connector_rejects_duplicate_output_keys(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+
+    connector = SimindPythonConnector(
+        config_source=get("AnyScan.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+    )
+    headers = [
+        tmp_path / "case01_all_interactions.hs",
+        tmp_path / "case01_component_1.hs",
+    ]
+    monkeypatch.setattr(
+        connector_mod,
+        "load_interfile_array",
+        lambda path: SimpleNamespace(
+            array=np.zeros((1, 2, 2)),
+            header_path=path,
+            data_path=path.with_suffix(".a00"),
+            metadata={},
+        ),
+    )
+
+    with pytest.raises(SimulationError, match="Multiple SIMIND output headers"):
+        connector._load_projection_outputs(headers)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "bad_prefix",
     [
@@ -1251,6 +1279,44 @@ def test_python_connector_negative_photon_energy_converts_like_positive(
     assert np.array_equal(written[0], written[1])
 
 
+@pytest.mark.unit
+def test_python_connector_warns_when_attenuation_rounds_to_zero_density(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    source = np.ones((4, 4, 4), dtype=np.float32)
+    mu_map = np.full_like(source, 0.15)
+
+    connector = SimindPythonConnector(
+        config_source=get("Example.yaml"),
+        output_dir=tmp_path / "implicit",
+        output_prefix="case01",
+    )
+    connector.get_config().set_flag(11, True)
+    connector.add_config_value(1, -1.0)
+    with caplog.at_level("WARNING"):
+        _, density_path = connector.configure_voxel_phantom(
+            source, mu_map, voxel_size_mm=4.0
+        )
+    assert np.fromfile(density_path, dtype=np.uint16).max() == 0
+    assert "all-zero density map" in caplog.text
+    assert "mu_map_energy_kev" in caplog.text
+
+    caplog.clear()
+    explicit = SimindPythonConnector(
+        config_source=get("Example.yaml"),
+        output_dir=tmp_path / "explicit",
+        output_prefix="case01",
+    )
+    explicit.get_config().set_flag(11, True)
+    explicit.add_config_value(1, -1.0)
+    with caplog.at_level("WARNING"):
+        _, explicit_density_path = explicit.configure_voxel_phantom(
+            source, mu_map, voxel_size_mm=4.0, mu_map_energy_kev=140.0
+        )
+    assert np.fromfile(explicit_density_path, dtype=np.uint16).max() > 900
+    assert "all-zero density map" not in caplog.text
+
+
 def _write_projection(tmp_path: Path, name: str, shape: tuple, declared: tuple):
     data_path = tmp_path / f"{name}.a00"
     np.zeros(shape, dtype=np.float32).tofile(data_path)
@@ -2357,6 +2423,18 @@ def test_configure_acquisition_maps_to_simind_indices(tmp_path: Path, direction,
     assert (config.get_value(76), config.get_value(77)) == (64, 32)
     assert config.get_flag(5)
     assert not (tmp_path / "case01_acquisition.cor").exists()
+
+
+@pytest.mark.unit
+def test_configure_acquisition_radius_replaces_contoured_orbit(tmp_path: Path):
+    connector = SimindPythonConnector(
+        config_source=get("Discovery670.yaml"),
+        output_dir=tmp_path,
+        output_prefix="case01",
+    )
+    assert connector.get_config().get_value(42) < 0
+    connector.configure_acquisition(_acquisition())
+    assert connector.get_config().get_value(42) == pytest.approx(1.0)
 
 
 @pytest.mark.unit

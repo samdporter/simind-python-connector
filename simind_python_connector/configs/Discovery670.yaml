@@ -137,6 +137,10 @@ parameters:
       index: 10
       value: 27.0
       description: Crystal half-width in cm
+    backscatter_thickness:
+      index: 11
+      value: 8.0
+      description: Backscatter compartment thickness in cm (OpenGATE Discovery 670 model)
     height_to_detector_surface:
       index: 12
       value: 20.0

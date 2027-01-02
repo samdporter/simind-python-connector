@@ -9,6 +9,10 @@ from typing import Any, Dict, Optional, Union
 
 import numpy as np
 
+from simind_python_connector.connectors._simind_materials import (
+    find_simind_settings_dir,
+    resolve_material_model,
+)
 from simind_python_connector.connectors.base import BaseConnector
 from simind_python_connector.connectors.python_connector import (
     _ZUB_TABLE,
@@ -36,6 +40,7 @@ from simind_python_connector.utils.interfile import (
     InterfileHeader,
     ProjectionGeometry,
     check_geometry_match,
+    load_interfile_array,
     read_header,
     read_projection_geometry,
     read_simind_density_image,
@@ -92,8 +97,17 @@ class _NativeSimindAdaptor(BaseConnector):
         self._source: Any = None
         self._mu_map: Any = None
         self._phantom: Any = None
+        self._pending_spectrum_windows: Optional[
+            tuple[list[float], list[float], list[int], bool]
+        ] = None
         self._time_per_projection_s = 1.0
         self._outputs: Optional[dict[str, Any]] = None
+        self._last_run_material_switches: Optional[dict[str, Any]] = None
+        self._last_run_material_model = None
+        self._last_run_settings_dir: Optional[Path] = None
+        self._last_run_settings_error: Optional[str] = None
+        self._last_run_flag11: Optional[bool] = None
+        self._last_run_energy_kev: Optional[float] = None
         self._template_header: Optional[InterfileHeader] = None
         self._template_geometry: Optional[ProjectionGeometry] = None
         self._template_values: dict[int, float] = {}
@@ -153,12 +167,20 @@ class _NativeSimindAdaptor(BaseConnector):
         The scoring routine comes from the configuration (Index 84) for
         analytic and library phantoms.
         """
+        self._apply_pending_spectrum_windows(phantom)
         self._phantom = phantom
         self._time_per_projection_s = time_per_projection_s
         self._outputs = None
+        self._clear_last_run_material_state()
 
-    def get_ground_truth(self, image_template: Any) -> tuple[Any, Any]:
-        """Return (activity, mu) native images; mu in cm^-1 at abs(Index 1).
+    def get_ground_truth(
+        self, image_template: Any, *, energy_kev: Optional[float] = None
+    ) -> tuple[Any, Any]:
+        """Return (activity, mu) native images.
+
+        ``mu`` is in cm^-1 at ``energy_kev`` (default ``abs(Index 1)``). In
+        isotope/.isd mode, Index 1 can be a placeholder such as -1; pass
+        ``energy_kev`` to select the energy for the ground-truth attenuation.
 
         VoxelPhantom and AnalyticPhantom give images on image_template's grid.
         A LibraryPhantom gives (None, mu) on SIMIND's own density grid, after
@@ -168,15 +190,23 @@ class _NativeSimindAdaptor(BaseConnector):
             raise RuntimeError(
                 "get_ground_truth needs a phantom set with set_phantom()"
             )
-        energy = abs(float(self.get_config().get_value("photon_energy")))
-        mu_water = float(get_attenuation_coefficient("water", energy))
+        if isinstance(self._phantom, LibraryPhantom) and self._outputs is None:
+            raise RuntimeError(
+                "Run the adaptor first: library phantom ground truth comes from "
+                "SIMIND's aligned phantom map"
+            )
+        flag11 = (
+            self._last_run_flag11
+            if self._outputs is not None and self._last_run_flag11 is not None
+            else self.get_config().get_flag(11)
+        )
+        model = (
+            self._ground_truth_material_model()[0]
+            if flag11 or isinstance(self._phantom, LibraryPhantom)
+            else None
+        )
 
         if isinstance(self._phantom, LibraryPhantom):
-            if self._outputs is None:
-                raise RuntimeError(
-                    "Run the adaptor first: library phantom densities come from "
-                    "SIMIND's aligned density output"
-                )
             connector = self.python_connector
             header = connector.output_dir / f"{connector.output_prefix}.hct"
             if not header.is_file():
@@ -184,8 +214,47 @@ class _NativeSimindAdaptor(BaseConnector):
                     "SIMIND wrote no aligned density; it only does so with "
                     "Flag 11 (phantom interactions) on"
                 )
+            if model.aligned_map_mode == 3:
+                aligned = load_interfile_array(header)
+                if energy_kev is not None:
+                    requested_energy = self._ground_truth_energy(energy_kev)
+                    configured_energy = self._ground_truth_energy(
+                        self._last_run_energy_kev
+                        if self._last_run_energy_kev is not None
+                        else self.get_config().get_value("photon_energy")
+                    )
+                    if not np.isclose(
+                        requested_energy, configured_energy, rtol=0, atol=1e-6
+                    ):
+                        raise ValueError(
+                            "SIMIND's aligned map mode 3 contains direct attenuation "
+                            "at the run energy; it cannot be converted to a different "
+                            "energy. Use aligned map mode 1 to recompute from density."
+                        )
+                mu = aligned.array.astype(np.float32, copy=False)
+                if not flag11:
+                    mu = np.zeros_like(mu)
+                header_values = InterfileHeader.from_file(header).as_dict()
+                voxel_sizes = tuple(
+                    float(header_values[f"scaling factor (mm/pixel) [{axis}]"])
+                    for axis in (3, 2, 1)
+                )
+                return None, self._build_image(mu, voxel_sizes)
+            if model.aligned_map_mode != 1:
+                raise ValueError(
+                    "get_ground_truth for LibraryPhantom supports SIMIND aligned-map "
+                    "field 22 modes 1 (density) and 3 (direct attenuation); "
+                    f"configured mode is {model.aligned_map_mode}"
+                )
             density, voxel_sizes = read_simind_density_image(header)
-            return None, self._build_image(density * mu_water, voxel_sizes)
+            mu = (
+                self._attenuation_from_density(
+                    density, model, self._ground_truth_energy(energy_kev)
+                )
+                if flag11
+                else np.zeros_like(density)
+            )
+            return None, self._build_image(mu, voxel_sizes)
 
         shape = tuple(np.asarray(get_array(image_template)).shape)
         voxel_sizes = self._voxel_sizes_mm(image_template)
@@ -199,14 +268,123 @@ class _NativeSimindAdaptor(BaseConnector):
                     f"grid {shape} at {voxel_sizes} mm"
                 )
             activity = self._phantom.activity_mbq
-            mu = self._phantom.density_g_cm3 * mu_water
+            density = (
+                np.clip(
+                    np.rint(self._phantom.density_g_cm3.astype(np.float64) * 1000.0),
+                    0,
+                    np.iinfo(np.int16).max,
+                )
+                .astype(np.uint16)
+                .astype(np.float32)
+                / 1000.0
+            )
+            mu = (
+                self._attenuation_from_density(
+                    density, model, self._ground_truth_energy(energy_kev)
+                )
+                if flag11
+                else np.zeros_like(density)
+            )
         else:
             activity, attenuator = voxelise(self._phantom, shape, voxel_sizes)
-            mu = np.zeros(shape) if attenuator is None else attenuator * mu_water
+            if not flag11 or attenuator is None:
+                mu = np.zeros(shape, dtype=np.float32)
+            else:
+                energy = self._ground_truth_energy(energy_kev)
+                mu = (
+                    attenuator
+                    * model.main9.reference_density_g_cm3
+                    * model.main9.mass_attenuation(energy)
+                )
         return (
             self._image_like(image_template, np.asarray(activity, dtype=np.float32)),
             self._image_like(image_template, np.asarray(mu, dtype=np.float32)),
         )
+
+    def _ground_truth_material_model(self):
+        """Resolve material switches from the latest successful run, if any."""
+        if self._outputs is not None and self._last_run_settings_error is not None:
+            raise RuntimeError(self._last_run_settings_error)
+        if self._outputs is not None and self._last_run_material_model is not None:
+            return self._last_run_material_model, self._last_run_material_switches or {}
+        switches = self.python_connector.runtime_switches
+        return (
+            resolve_material_model(
+                self.python_connector.config,
+                switches,
+                self.python_connector.executor,
+                working_dir=self.python_connector.output_dir,
+            ),
+            switches,
+        )
+
+    def _ground_truth_energy(self, energy_kev: Optional[float]) -> float:
+        energy = (
+            abs(
+                float(
+                    self._last_run_energy_kev
+                    if self._outputs is not None
+                    and self._last_run_energy_kev is not None
+                    else self.get_config().get_value("photon_energy")
+                )
+            )
+            if energy_kev is None
+            else energy_kev
+        )
+        # Trigger the shared finite/positive validation without changing tables.
+        get_attenuation_coefficient("water", energy)
+        if energy_kev is None and energy < 10:
+            self.python_connector.logger.warning(
+                "get_ground_truth is using abs(Index 1) = %.3g keV; in "
+                "isotope/.isd mode this may be a placeholder. Pass "
+                "energy_kev to select the attenuation energy.",
+                energy,
+            )
+        return float(energy)
+
+    @staticmethod
+    def _attenuation_from_density(
+        density: np.ndarray, model, energy: float
+    ) -> np.ndarray:
+        """Apply SIMIND's strict density threshold to a quantized density map."""
+        main9 = model.main9.mass_attenuation(energy)
+        main10 = model.main10.mass_attenuation(energy)
+        selected_mass_mu = np.where(
+            density > model.density_threshold_g_cm3, main10, main9
+        )
+        return (density * selected_mass_mu).astype(np.float32)
+
+    def _clear_last_run_material_state(self) -> None:
+        self._last_run_material_switches = None
+        self._last_run_material_model = None
+        self._last_run_settings_dir = None
+        self._last_run_settings_error = None
+        self._last_run_flag11 = None
+        self._last_run_energy_kev = None
+
+    def _save_last_run_material_state(self, switches: dict[str, Any]) -> None:
+        self._last_run_material_switches = dict(switches)
+        self._last_run_flag11 = bool(self.python_connector.config.get_flag(11))
+        try:
+            self._last_run_settings_dir = find_simind_settings_dir(
+                self.python_connector.executor, self.python_connector.output_dir
+            )
+            self._last_run_material_model = resolve_material_model(
+                self.python_connector.config,
+                switches,
+                self.python_connector.executor,
+                working_dir=self.python_connector.output_dir,
+                settings_dir=self._last_run_settings_dir,
+            )
+            self._last_run_energy_kev = float(
+                self.python_connector.config.get_value("photon_energy")
+            )
+        except FileNotFoundError as exc:
+            self._last_run_settings_error = str(exc)
+        except (ValueError, OSError) as exc:
+            self._last_run_settings_error = (
+                f"Could not resolve SIMIND materials from the successful run: {exc}"
+            )
 
     def set_template(self, template: Any) -> None:
         """Simulate in the geometry of a measured acquisition.
@@ -246,6 +424,65 @@ class _NativeSimindAdaptor(BaseConnector):
         self.python_connector.set_energy_windows(
             lower_bounds, upper_bounds, scatter_orders
         )
+        self._pending_spectrum_windows = None
+
+    def clear_energy_windows(self) -> None:
+        """Stop selecting a window file previously written by this adaptor."""
+        self.python_connector.clear_energy_windows()
+        self._pending_spectrum_windows = None
+
+    def _defer_spectrum_windows(
+        self,
+        lower_bounds: list[float],
+        upper_bounds: list[float],
+        scatter_orders: list[int],
+        scatter_orders_were_set: bool,
+    ) -> None:
+        """Save window settings until the effective routine is unambiguous."""
+        self.python_connector.clear_energy_windows()
+        self._pending_spectrum_windows = (
+            list(lower_bounds),
+            list(upper_bounds),
+            list(scatter_orders),
+            scatter_orders_were_set,
+        )
+
+    def _spectrum_window_routine_is_ambiguous(self) -> bool:
+        """Whether a future analytic/library phantom can change the routine."""
+        configured_routine = self.python_connector.get_scoring_routine()
+        return (
+            self._phantom is None
+            and self._source is None
+            and self._mu_map is None
+            and self._scoring_routine is not None
+            and self._scoring_routine is not configured_routine
+        )
+
+    def _apply_pending_spectrum_windows(self, phantom: Any) -> None:
+        """Apply deferred spectrum windows after the input kind is known."""
+        if self._pending_spectrum_windows is None:
+            return
+        lower, upper, orders, orders_were_set = self._pending_spectrum_windows
+        routine = (
+            self._scoring_routine
+            if phantom is None or isinstance(phantom, VoxelPhantom)
+            else self.python_connector.get_scoring_routine()
+        )
+        if routine is ScoringRoutine.PENETRATE:
+            if len(lower) != 1:
+                raise ValueError("PENETRATE supports a single energy window")
+            if orders_were_set:
+                raise ValueError("scatter_orders cannot be set with PENETRATE")
+            self.python_connector.clear_energy_windows()
+            self.python_connector.add_config_value(20, upper[0])
+            self.python_connector.add_config_value(21, lower[0])
+        elif routine is ScoringRoutine.DUMMY:
+            self.python_connector.clear_energy_windows()
+            self.python_connector.add_config_value(20, max(upper))
+            self.python_connector.add_config_value(21, min(lower))
+        else:
+            self.set_energy_windows(lower, upper, orders)
+        self._pending_spectrum_windows = None
 
     def add_config_value(self, index: int, value: Any) -> None:
         self.python_connector.add_config_value(index, value)
@@ -285,14 +522,16 @@ class _NativeSimindAdaptor(BaseConnector):
         runtime_operator: Optional[RuntimeOperator] = None,
         *,
         timeout: Optional[float] = None,
+        rotate_views: bool = False,
     ) -> dict[str, Any]:
         # Drop cached outputs before validation so a failed rerun can never
         # expose results from a previous successful run.
         self._outputs = None
+        self._clear_last_run_material_state()
         # Reject an invalid runtime operator, or an orbit that configure_phantom
         # would overwrite, before it writes any source/density map over an
         # earlier run's inputs.
-        self.python_connector._validate_runtime_operator(
+        run_switches = self.python_connector._validate_runtime_operator(
             runtime_operator, write_paths=self._input_write_paths()
         )
         if self._phantom is not None:
@@ -312,6 +551,7 @@ class _NativeSimindAdaptor(BaseConnector):
             )
         else:
             self._validate_inputs()
+            self._apply_pending_spectrum_windows(None)
             source_arr = np.asarray(get_array(self._source), dtype=np.float32)
             mu_arr = np.asarray(get_array(self._mu_map), dtype=np.float32)
             self.python_connector.configure_voxel_phantom(
@@ -327,8 +567,9 @@ class _NativeSimindAdaptor(BaseConnector):
             config.get_value(index) != value
             for index, value in self._template_values.items()
         )
+        options = {"rotate_views": True} if rotate_views else {}
         raw_outputs = self.python_connector.run(
-            runtime_operator=runtime_operator, timeout=timeout
+            runtime_operator=runtime_operator, timeout=timeout, **options
         )
         if template_overridden:
             self.python_connector.logger.warning(
@@ -340,6 +581,7 @@ class _NativeSimindAdaptor(BaseConnector):
                 key: self._load_output(result.header_path)
                 for key, result in raw_outputs.items()
             }
+            self._save_last_run_material_state(run_switches.switches)
             return self._outputs
 
         first = next(iter(raw_outputs.values()))
@@ -359,6 +601,7 @@ class _NativeSimindAdaptor(BaseConnector):
             write_in_template_geometry(result.projection, self._template_header, path)
             outputs[key] = self._load_output(path)
         self._outputs = outputs
+        self._save_last_run_material_state(run_switches.switches)
         return self._outputs
 
     def get_outputs(self) -> Dict[str, Any]:

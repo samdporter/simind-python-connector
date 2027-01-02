@@ -5,6 +5,10 @@ Tc-99m MIBI and I-123 BMIPP in the same heart, each recorded in both energy
 windows. The isotopes have separate activity maps and use SIMIND's own ``tc99m``
 and ``i123`` files.
 
+Requires SIMIND with ``tc99m.isd`` and ``i123.isd``. Outputs go to
+``output/dual_isotope_cardiac/`` by default, or the directory set by
+``SIMIND_EXAMPLES_OUTPUT``.
+
 Download the script: :download:`plot_18_dual_isotope_cardiac.py
 </examples/real_data/plot_18_dual_isotope_cardiac.py>`.
 

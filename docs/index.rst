@@ -5,6 +5,15 @@ simind-python-connector Documentation
 Python and returns projections as NumPy arrays or native STIR, SIRF, and
 PyTomography objects.
 
+.. important::
+
+   The licensed SIMIND executable, ``smc_dir`` and manual are **not included**
+   in this package or its container images. Obtain and install SIMIND
+   separately from the `official SIMIND
+   downloads page <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_.
+   The Python package alone cannot run a simulation; see :doc:`installation` to
+   configure a matching executable and ``smc_dir``.
+
 Start with :doc:`installation` to pair the package with your SIMIND binary,
 then see :doc:`usage` for the core API and adaptor workflows.
 
@@ -25,6 +34,7 @@ then see :doc:`usage` for the core API and adaptor workflows.
    normalisation
    phantoms
    backends
+   adaptors
    reconstruction
 
 .. toctree::

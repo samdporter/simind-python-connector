@@ -5,6 +5,8 @@ Use ``SimindPythonConnector`` to run SIMIND directly from Python with NumPy
 arrays. Use an adaptor when you want native STIR, SIRF, or PyTomography inputs
 and outputs.
 
+See :doc:`adaptors` for short backend-specific code examples.
+
 Dependency Matrix
 -----------------
 
@@ -88,11 +90,8 @@ Until fixed upstream, pass the ``(z, y, x)`` attenuation array through
 
    mu_spectub = spectub_attenuation_array(mu_arr)
 
-The flip is controlled by ``SPECTUB_MIRRORS_X`` in
-``simind_python_connector.recon.projector``. The STIR and SIRF sentinel tests
-in ``tests/recon/test_spectub_sentinel.py`` check that the helper aligns
-attenuation with the source. If a backend stops mirroring, verify the
-orientation in both supported backends before changing the shared constant.
+The helper applies the flip for both backends. Check the orientation against
+your installed STIR/SIRF version if you use a different release.
 
 See :doc:`example_pages/stir_osem` and :doc:`example_pages/sirf_osem` for full
 examples.

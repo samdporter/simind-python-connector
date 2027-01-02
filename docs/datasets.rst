@@ -15,8 +15,8 @@ matching CT series. ``fetch_y90_phantom()`` locates the dataset directory:
 
     data_dir = fetch_y90_phantom()
 
-Because the Y-90 study has no public download yet, set
-``SIMIND_CONNECTOR_Y90_DATA`` to your local directory containing:
+The study has no public download. Set ``SIMIND_CONNECTOR_Y90_DATA`` to a local
+directory containing:
 
 - ``peak.dcm`` — projection DICOM file;
 - ``peak.hs`` and ``peak.s`` — measured projections as Interfile;
@@ -24,8 +24,8 @@ Because the Y-90 study has no public download yet, set
   as a registration reference and reconstruction grid);
 - ``ctac`` — CT series as a directory of DICOM slices.
 
-``fetch_y90_phantom()`` raises ``RuntimeError`` if ``SIMIND_CONNECTOR_Y90_DATA``
-is unset and ``FileNotFoundError`` if any required file is missing.
+The function raises ``RuntimeError`` if the variable is unset and
+``FileNotFoundError`` if a required file is missing.
 :doc:`example_pages/dicom_recipe` works with your own DICOM NM file;
 :doc:`example_pages/y90_ct_conversion` and
 :doc:`example_pages/y90_effective_energy` require this dataset.

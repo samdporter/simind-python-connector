@@ -44,9 +44,14 @@ For local development from a git checkout:
 SIMIND Installation
 -------------------
 
-This connector is independent of Lund University. SIMIND is licensed separately.
-Download the `SIMIND executable and manual <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_
-from Lund University. Use the executable and ``smc_dir`` from the same build.
+The licensed SIMIND executable and ``smc_dir`` are not included in this
+package, installed by ``pip``, or installed by the Docker images. The package
+does include a sample ``input.smc`` configuration and reference data. Obtain
+the licensed program and manual from the `official
+SIMIND downloads page <https://www.msf.lu.se/en/research/simind-monte-carlo-program/downloads>`_
+and follow its instructions to install it yourself. This connector is
+independent of Lund University. Use the executable and ``smc_dir`` from the
+same SIMIND build.
 
 .. _simind-version-compatibility:
 
@@ -85,24 +90,10 @@ The table describes native outputs from the tested builds. For order-0 windows
 the connector can derive a missing component from the available components.
 Use ``CA=2`` to request native primary output. See :doc:`usage` for details.
 
-Projection corruption has been observed with certain SIMIND V9 builds,
-including the macOS ARM64 V9.1 beta MPI executable. Simulations may complete
-successfully while producing incorrect projection distributions. Users should
-validate their installed executable and execution mode using an extended source
-before quantitative use.
-
-The affected macOS ARM64 V9.1 beta MPI build was dated 22 December 2026.
-
-.. warning::
-
-   Earlier V9 Linux Intel builds could abort or exit normally with corrupted
-   SCATTWIN projections. The 23 December build passed the recorded smoke
-   checks. See :doc:`simind_validation` for the recorded checks.
-
-The connector does not automatically substitute simulation engines or override
-the selected execution mode. Run the spatial check described in :doc:`testing`
-for the installed executable. MPI users should also select the matching MPI
-binary and run the MPI check.
+Some SIMIND V9 builds have aborted or produced incorrect projections, including
+SCATTWIN output. Before quantitative use, validate the installed executable and
+execution mode with an extended source; MPI users should validate the matching
+MPI binary too. See :doc:`simind_validation` for the checks and their scope.
 
 Runtime Environment and v8/v9 Setup
 -----------------------------------

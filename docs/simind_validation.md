@@ -1,19 +1,19 @@
 # SIMIND validation
 
-SIMIND V8 is the default supported version. SIMIND V9 support is experimental.
-Projection corruption has been observed with certain V9 builds, including the
-macOS ARM64 V9.1 beta MPI executable dated 22 December 2026. Validate the
+SIMIND V8 is the supported default; V9 remains experimental. Some V9 builds,
+including the macOS ARM64 V9.1 beta MPI executable dated 22 December 2026,
+have produced incorrect projections. Before quantitative use, validate the
 installed executable and execution mode with the extended-source spatial check
-described in {doc}`testing` before quantitative use.
+in :doc:`testing`.
 
 The release tables below cover SIMIND v8 on Linux.
 
 ## SIMIND v9 on Linux
 
-The Intel builds dated 8 October and 15 December 2026 crashed in four SCATTWIN
-smoke tests. The 23 December V9.1 beta Intel build completed all four and passed 15 connector
-regression tests. It also passed the voxel-centring checks on both detector axes.
-These results apply to the tested builds.
+The tested Intel builds dated 8 October and 15 December 2026 crashed in four
+SCATTWIN smoke tests. The 23 December V9.1 beta Intel build completed all four
+and passed voxel-centring checks on both detector axes. These results apply to
+those tested builds; verify any other build locally.
 
 The smoke tests used an off-centre Tc-99m point in a 24 × 24 × 24 water-equivalent
 grid with 4 mm voxels, 30,000 histories per view and a 126–154 keV window.
@@ -37,7 +37,7 @@ Practical limitations:
 - SPECTUB requires the attenuation-map orientation correction described in
   Backends.
 
-Run or update these checks as described in Testing.
+For the extended-source check and optional MPI comparison, see :doc:`testing`.
 
 ## Validation results
 

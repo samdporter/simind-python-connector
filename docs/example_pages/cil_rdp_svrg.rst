@@ -24,11 +24,9 @@ epochs / 18 subiterations), ``CorrectionCallback`` updates the subset KL
 objectives and calls ``refresh_stochastic_state`` to recompute SVRG's stored
 snapshot gradient against the new additive term (see :doc:`/reconstruction`).
 
-The RDP+SVRG run uses 24 epochs (144 subiterations) with
-``AdaptiveSensitivity`` preconditioning and ``step_size=0.1``; ``step_size=0.5``
-caused edge voxels to grow without bound under the combined RDP and refreshed
-scatter. The OSEM reference runs 6 subsets for 8 full iterations (4 passes × 12
-subiterations).
+The RDP+SVRG run uses 24 epochs (144 subiterations),
+``AdaptiveSensitivity`` preconditioning and ``step_size=0.1``. The OSEM
+reference uses 6 subsets for 8 full iterations.
 
 .. figure:: /_static/examples/cil_rdp_svrg/reconstructions.png
    :alt: Truth, OSEM and RDP-SVRG reconstruction slices

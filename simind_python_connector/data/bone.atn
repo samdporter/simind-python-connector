@@ -1,4 +1,4 @@
-# Mass attenuation coefficients for cortical bone from NIST XCOM
+# Mass attenuation coefficients for compact bone (ICRU) from NIST XCOM
 # (total attenuation with coherent scattering).
 # Column 1: photon energy [MeV]. Column 2: mass attenuation coefficient [cm^2/g].
 # Linear attenuation = column 2 x density; this package uses 1.85 g/cm^3.

@@ -1,5 +1,5 @@
-Real Y-90 data
---------------
+Measured Y-90 data
+------------------
 
 The real-data pages use a restricted measured Y-90 phantom acquisition and its
 CT series: a Mediso AnyScan bremsstrahlung study with 120 views over 360

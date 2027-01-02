@@ -5,7 +5,11 @@ import pytest
 pytestmark = pytest.mark.requires_sirf
 
 
-def test_ground_truth_images_are_sirf_images_on_the_template_grid(tmp_path):
+def test_ground_truth_images_are_sirf_images_on_the_template_grid(
+    tmp_path, monkeypatch
+):
+    for variable in ("SMC_DIR", "SIMIND_SMC_DIR", "SIMIND_DATA_DIR", "SIMIND_ROOT"):
+        monkeypatch.delenv(variable, raising=False)
     import sirf.STIR as sirf
 
     from simind_python_connector import SirfSimindAdaptor

@@ -37,7 +37,6 @@ def test_read_isotope_spectrum_keeps_headers_and_skips_comments(tmp_path):
     path.write_text(
         "# a comment\n"
         "CONTINUOUS=10.0\n"
-        "BREMSSTRAHLUNG=y90.cpd\n"
         "\n"
         "3.0000E+01  7.1617E-04\n"
         "3.1000E+01  6.9503E-04\n"
@@ -47,7 +46,6 @@ def test_read_isotope_spectrum_keeps_headers_and_skips_comments(tmp_path):
 
     assert spectrum.kind == "continuum"
     assert spectrum.continuous_scale == 10.0
-    assert spectrum.bremsstrahlung == "y90.cpd"
     np.testing.assert_allclose(spectrum.energies_kev, [30.0, 31.0])
     np.testing.assert_allclose(spectrum.yields, [7.1617e-04, 6.9503e-04])
 

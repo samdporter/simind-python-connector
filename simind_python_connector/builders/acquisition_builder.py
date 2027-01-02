@@ -61,6 +61,11 @@ class STIRSPECTAcquisitionDataBuilder:
         if header_overrides is not None:
             self.header.update(header_overrides)
 
+        # The header may be reused for multiple DICOMs. Keep the template
+        # values so omitted tags in a later file do not inherit the prior
+        # DICOM's geometry or energy-window metadata.
+        self._dicom_header_defaults = None
+
         self.pixel_array = None
 
     def update_header(self, updates):
@@ -71,6 +76,8 @@ class STIRSPECTAcquisitionDataBuilder:
             updates (dict): Dictionary of header key updates.
         """
         self.header.update(updates)
+        if self._dicom_header_defaults is not None:
+            self._dicom_header_defaults.update(updates)
 
     def build(self, output_path: Optional[str | Path] = None):
         """
@@ -134,17 +141,10 @@ class STIRSPECTAcquisitionDataBuilder:
         output_path_base: str | os.PathLike = "temp",
         multiple_data_files=True,
     ):
-        """
-        If multiple energy windows are available (as extracted in self.energy_windows),
-        build and save separate AcquisitionData files for each energy window. At the
-        moment,
-        this is the only way to do this. In the future, we may consider adding an option
-        to change the data offset and save data to a single file.
+        """Build one acquisition per energy window.
 
-        Files are saved with a suffix indicating the energy window number.
-
-        Returns:
-            list: A list of AcquisitionData objects (one per energy window).
+        Each output is saved with a suffix identifying its window. If no energy
+        windows were extracted, this returns a one-element list from ``build()``.
         """
         if not hasattr(self, "energy_windows") or not self.energy_windows:
             warnings.warn("No energy window information found. Using standard build().")
@@ -207,6 +207,15 @@ class STIRSPECTAcquisitionDataBuilder:
         original_pixel_array = self.pixel_array
         original_header = dict(self.header)
         duration = original_header.get("!image duration (sec)[1]")
+        exposure_positions = getattr(self, "dicom_exposure_positions", None)
+        if (
+            exposure_positions is not None
+            and len(exposure_positions) != total_projections
+        ):
+            # Malformed or partial DICOM view vectors cannot establish whether
+            # split windows cover the full scan. Keep splitting frames, but do
+            # not infer a duration from incomplete per-frame metadata.
+            exposure_positions = None
         try:
             acqdata_list = []
             for idx, ew in enumerate(self.energy_windows):
@@ -216,11 +225,26 @@ class STIRSPECTAcquisitionDataBuilder:
                 self.header["energy window lower level[1]"] = ew["lower"]
                 self.header["energy window upper level[1]"] = ew["upper"]
                 if duration is not None:
-                    # Windows are acquired simultaneously, so each output
-                    # covers only its own frames.
-                    self.header["!image duration (sec)[1]"] = (
-                        f"{float(duration) * len(frames) / total_projections:g}"
-                    )
+                    # Window vectors label frames but do not establish whether
+                    # windows overlap in time. A window gets the full scan
+                    # duration only when explicit rotation and angular-view
+                    # vectors show that it covers every exposure position.
+                    selected_exposure_positions = exposure_positions
+                    if window_vector is None:
+                        # The contiguous-block fallback below cannot prove
+                        # which exposure positions belong to each window.
+                        selected_exposure_positions = None
+                    if selected_exposure_positions is None:
+                        self.header.pop("!image duration (sec)[1]", None)
+                    else:
+                        full_positions = set(selected_exposure_positions)
+                        selected_positions = {
+                            selected_exposure_positions[frame] for frame in frames
+                        }
+                        if selected_positions == full_positions:
+                            self.header["!image duration (sec)[1]"] = duration
+                        else:
+                            self.header.pop("!image duration (sec)[1]", None)
                 output_path = base_path.with_name(f"{base_path.name}_ew{idx + 1}")
                 self.pixel_array = original_pixel_array[:, :, frames, :]
                 acqdata = self.build(output_path=output_path)
@@ -242,6 +266,52 @@ class STIRSPECTAcquisitionDataBuilder:
             dicom_filepath (str): Path to the DICOM file.
         """
         ds = pydicom.dcmread(dicom_filepath)
+        dicom_header_keys = (
+            "!imaging modality",
+            "!number of projections",
+            "!matrix size [1]",
+            "!matrix size [2]",
+            "scaling factor (mm/pixel) [1]",
+            "scaling factor (mm/pixel) [2]",
+            "!number of energy windows",
+            "energy window lower level[1]",
+            "energy window upper level[1]",
+            "start angle",
+            "!direction of rotation",
+            "!extent of rotation",
+            "Radius",
+            "Radii",
+            "orbit",
+            "!time per projection (sec)[1]",
+            "!image duration (sec)[1]",
+            "number of time frames",
+            ";#acquisition date",
+            ";#acquisition time",
+            ";#acquisition number",
+            ";#manufacturer",
+            ";#institution name",
+            ";#patient name",
+            ";#study name",
+        )
+        if self._dicom_header_defaults is None:
+            # Capture direct header edits made after construction but before
+            # the first DICOM update as deliberate template settings.
+            self._dicom_header_defaults = dict(self.header)
+        for key in dicom_header_keys:
+            if key in self._dicom_header_defaults:
+                self.header[key] = self._dicom_header_defaults[key]
+            else:
+                self.header.pop(key, None)
+
+        # Keep detector metadata available to build_multi_energy. DICOM frames
+        # from multiple detector heads may describe simultaneous exposures.
+        try:
+            self.dicom_number_of_detectors = int(ds.get("NumberOfDetectors", 1))
+        except (TypeError, ValueError):
+            self.dicom_number_of_detectors = None
+        self.energy_windows = []
+        self.energy_window_vector = None
+        self.dicom_exposure_positions = None
 
         # (Existing updates for modality, matrix sizes, pixel spacing, number of
         # projections, etc.)
@@ -302,10 +372,44 @@ class STIRSPECTAcquisitionDataBuilder:
                     )
                 self.energy_window_vector.append(int(number))
 
+        # AngularViewVector and RotationVector are per-frame identifiers. The
+        # pair describes exposure positions across a multi-rotation study and
+        # can show that energy windows share every temporal position.
+        angular_views = ds.get("AngularViewVector")
+        rotation_vector = ds.get("RotationVector")
+        if angular_views is not None:
+            angular_views = np.atleast_1d(angular_views).tolist()
+            if rotation_vector is None:
+                rotation_count = ds.get("NumberOfRotations")
+                rotation_sequence = ds.get("RotationInformationSequence", []) or []
+                try:
+                    declared_single_rotation = (
+                        rotation_count is not None
+                        and int(rotation_count) == 1
+                        and float(rotation_count) == 1.0
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    declared_single_rotation = False
+                single_rotation = (
+                    declared_single_rotation and len(rotation_sequence) <= 1
+                ) or (rotation_count is None and len(rotation_sequence) == 1)
+                rotation_vector = [1] * len(angular_views) if single_rotation else None
+            if rotation_vector is None:
+                self.dicom_exposure_positions = None
+            else:
+                rotation_vector = np.atleast_1d(rotation_vector).tolist()
+                if len(rotation_vector) == len(angular_views):
+                    self.dicom_exposure_positions = list(
+                        zip(rotation_vector, angular_views)
+                    )
+                else:
+                    self.dicom_exposure_positions = None
+        else:
+            self.dicom_exposure_positions = None
+
         # Extract energy window information
         try:
             ewi_seq_tag = (0x0054, 0x0012)
-            self.energy_windows = []  # list to hold each energy window's info
             if ewi_seq_tag in ds:
                 ewi_seq = ds[ewi_seq_tag].value
                 for ewi_item in ewi_seq:
@@ -351,33 +455,98 @@ class STIRSPECTAcquisitionDataBuilder:
 
                     # Extract basic rotation parameters
                     if "StartAngle" in rot_item:
-                        self.header["start angle"] = str(
-                            round(float(rot_item.StartAngle))
-                        )
+                        self.header["start angle"] = str(rot_item.StartAngle)
                     elif (0x0054, 0x0200) in rot_item:
                         self.header["start angle"] = str(
-                            round(float(rot_item[(0x0054, 0x0200)].value))
+                            rot_item[(0x0054, 0x0200)].value
                         )
 
-                    if (0x0018, 0x1242) in rot_item:
-                        frame_duration = rot_item[(0x0018, 0x1242)].value
-                        if frame_duration is not None:
-                            time_per_projection = str(frame_duration / 1000)
+                    durations_ms = []
+                    elapsed_duration = 0.0
+                    has_complete_rotation_timing = True
+                    for item in rot_seq:
+                        frame_duration = item.get("ActualFrameDuration")
+                        frames_in_rotation = item.get("NumberOfFramesInRotation")
+                        if frame_duration is None:
+                            has_complete_rotation_timing = False
+                            break
+                        try:
+                            frame_duration = float(frame_duration)
+                        except (TypeError, ValueError):
+                            has_complete_rotation_timing = False
+                            break
+                        if not np.isfinite(frame_duration) or frame_duration <= 0:
+                            has_complete_rotation_timing = False
+                            break
+                        durations_ms.append(frame_duration)
+                        if frames_in_rotation is None:
+                            has_complete_rotation_timing = False
+                        else:
+                            try:
+                                frames_in_rotation = float(frames_in_rotation)
+                            except (TypeError, ValueError):
+                                has_complete_rotation_timing = False
+                            else:
+                                if (
+                                    not np.isfinite(frames_in_rotation)
+                                    or frames_in_rotation <= 0
+                                    or not frames_in_rotation.is_integer()
+                                ):
+                                    has_complete_rotation_timing = False
+                                else:
+                                    elapsed_duration += (
+                                        frame_duration * frames_in_rotation / 1000
+                                    )
 
-                    if time_per_projection is not None and num_frames is not None:
-                        self.header["number of time frames"] = str(1)
-                        self.header["!image duration (sec)[1]"] = str(
-                            int(
-                                np.round(
-                                    float(time_per_projection) * float(num_frames),
-                                    0,
-                                )
-                            )
-                        )
-                    elif time_per_projection is not None:
+                    if durations_ms and all(
+                        duration == durations_ms[0] for duration in durations_ms
+                    ):
+                        time_per_projection = f"{durations_ms[0] / 1000:g}"
+                    if time_per_projection is not None:
                         self.header["!time per projection (sec)[1]"] = (
                             time_per_projection
                         )
+                        detector_count = self.dicom_number_of_detectors
+                        energy_count = ds.get("NumberOfEnergyWindows")
+                        if energy_count is None:
+                            energy_count = (
+                                len(ds.get("EnergyWindowInformationSequence", []) or [])
+                                or 1
+                            )
+                        try:
+                            if has_complete_rotation_timing:
+                                self.header["number of time frames"] = "1"
+                                self.header["!image duration (sec)[1]"] = (
+                                    f"{elapsed_duration:g}"
+                                )
+                            elif (
+                                num_frames is not None
+                                and detector_count == 1
+                                and int(energy_count or 1) == 1
+                            ):
+                                self.header["number of time frames"] = "1"
+                                total_duration = float(time_per_projection) * float(
+                                    num_frames
+                                )
+                                self.header["!image duration (sec)[1]"] = (
+                                    f"{total_duration:g}"
+                                )
+                        except (TypeError, ValueError):
+                            self.header.pop("!image duration (sec)[1]", None)
+                        else:
+                            if not has_complete_rotation_timing and not (
+                                num_frames is not None
+                                and detector_count == 1
+                                and int(energy_count or 1) == 1
+                            ):
+                                self.header.pop("!image duration (sec)[1]", None)
+                    else:
+                        self.header.pop("!time per projection (sec)[1]", None)
+                        if has_complete_rotation_timing:
+                            self.header["number of time frames"] = "1"
+                            self.header["!image duration (sec)[1]"] = (
+                                f"{elapsed_duration:g}"
+                            )
 
                     if "RotationDirection" in rot_item:
                         rd = str(rot_item.RotationDirection)
@@ -535,6 +704,21 @@ class STIRSPECTAcquisitionDataBuilder:
 
         except Exception as e:
             warnings.warn("Error processing Rotation Information Sequence: " + str(e))
+
+        # AcquisitionDuration is an explicit elapsed duration in seconds and
+        # takes precedence over estimates formed from frame organization.
+        explicit_duration = ds.get("AcquisitionDuration")
+        if explicit_duration is not None:
+            try:
+                explicit_duration = float(explicit_duration)
+            except (TypeError, ValueError):
+                warnings.warn("Ignoring invalid DICOM AcquisitionDuration.")
+            else:
+                if np.isfinite(explicit_duration) and explicit_duration > 0:
+                    self.header["number of time frames"] = "1"
+                    self.header["!image duration (sec)[1]"] = f"{explicit_duration:g}"
+                else:
+                    warnings.warn("Ignoring non-positive DICOM AcquisitionDuration.")
 
         # (Remaining updates: acquisition date & time, acquisition number,
         # manufacturer, etc.)
